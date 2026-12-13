@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Settings and secrets stay on your machine
+.env
+.env.*
+!.env.example
+local.settings.json
+
+# Editors and the OS
+.vscode/
+.idea/
+.DS_Store
