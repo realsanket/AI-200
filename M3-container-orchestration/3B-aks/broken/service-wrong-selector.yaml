@@ -1,0 +1,13 @@
+# A deliberately broken Service for the troubleshooting lab: same name as the real one, but the selector
+# (version-pages) matches no pod's labels (version-page), so the Service has nothing to send traffic to.
+apiVersion: v1
+kind: Service
+metadata:
+  name: version-page
+spec:
+  type: LoadBalancer
+  selector:
+    app: version-pages
+  ports:
+    - port: 80
+      targetPort: 8000

@@ -1,0 +1,44 @@
+# The version page on AKS: three pods, so one can fail or be replaced while the others keep answering.
+# Replace <REGISTRY> with your registry's name first (the README shows how).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: version-page
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: version-page
+  template:
+    metadata:
+      labels:
+        app: version-page
+    spec:
+      containers:
+        - name: version-page
+          image: <REGISTRY>.azurecr.io/version-page:1.0
+          ports:
+            - containerPort: 8000
+          # The ConfigMap and the Secret do not exist yet when this is first applied: optional lets the pods start without them.
+          envFrom:
+            - configMapRef:
+                name: version-page-settings
+                optional: true
+          env:
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: version-page-secret
+                  key: app-secret
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi

@@ -1,0 +1,22 @@
+# A deliberately broken Deployment for the troubleshooting lab: the image tag does not exist in the registry.
+# It has its own name and labels, so the working version page keeps serving while this one fails.
+# Replace <REGISTRY> with your registry's name first (the README shows how).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: version-page-bad-tag
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: version-page-bad-tag
+  template:
+    metadata:
+      labels:
+        app: version-page-bad-tag
+    spec:
+      containers:
+        - name: version-page
+          image: <REGISTRY>.azurecr.io/version-page:9.9
+          ports:
+            - containerPort: 8000
