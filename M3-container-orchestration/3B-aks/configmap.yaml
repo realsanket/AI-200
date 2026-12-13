@@ -1,0 +1,7 @@
+# Settings for the version page: each key becomes an environment variable of its pods.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: version-page-settings
+data:
+  APP_MESSAGE: "Hello from AKS"

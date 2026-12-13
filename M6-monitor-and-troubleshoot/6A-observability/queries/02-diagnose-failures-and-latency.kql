@@ -1,0 +1,84 @@
+// Diagnose a failing, slow backend: failures, latency and metrics.
+//
+// Run these in the workspace's Logs page (the Log Analytics workspace, KQL mode). They use the workspace table names:
+//   AppRequests, AppDependencies, AppExceptions, AppPerformanceCounters  (Application Insights' own page calls the first three
+//   requests, dependencies and exceptions, with other column names: the same data, a different scope)
+// plus ContainerAppConsoleLogs_CL for what the containers printed.
+// Each query is the lines up to the next blank line. Put the cursor in one and press Shift+Enter.
+// ItemCount is how many real events one stored row stands for when sampling is on, so sum(ItemCount) counts and count() can undercount.
+
+// 1. Which requests failed? One row per service, operation and result code.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where Success == false
+| summarize failed = sum(ItemCount) by AppRoleName, Name, ResultCode
+| order by failed desc
+
+// 2. How slow is each operation? Averages hide the slow tail, so read the percentiles.
+AppRequests
+| where TimeGenerated > ago(1h)
+| summarize requests = sum(ItemCount), p50_ms = percentile(DurationMs, 50), p95_ms = percentile(DurationMs, 95) by AppRoleName, Name
+| order by p95_ms desc
+
+// 3. A metric made from the logs: requests per minute, split into succeeded and failed.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where Name == "POST /process-document"
+| summarize requests = sum(ItemCount) by Success, bin(TimeGenerated, 1m)
+| render timechart
+
+// 4. The api's calls to the backend: how many, how slow, and whether they worked. Name picks out our own call;
+// the distro's own housekeeping calls are dependencies too.
+AppDependencies
+| where TimeGenerated > ago(1h)
+| where AppRoleName == "api" and Name == "POST /process"
+| summarize calls = sum(ItemCount), p95_ms = percentile(DurationMs, 95) by Target, Success, ResultCode
+
+// 5. One failed request across both services. OperationId is the trace ID, so it joins the api's request,
+// the api's call to the backend, and the backend's own request. Rename columns inside each subquery so the names stay clear.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where AppRoleName == "api" and Success == false
+| project OperationId, ApiRequest = Name, ApiMs = DurationMs, ApiResult = ResultCode
+| join kind=inner (
+    AppDependencies
+    | where AppRoleName == "api"
+    | project OperationId, Call = Name, CallMs = DurationMs, CallSuccess = Success, CallResult = ResultCode
+  ) on OperationId
+| join kind=leftouter (
+    AppRequests
+    | where AppRoleName == "backend"
+    | project OperationId, BackendRequest = Name, BackendMs = DurationMs, BackendResult = ResultCode
+  ) on OperationId
+| project OperationId, ApiRequest, ApiMs, ApiResult, Call, CallMs, CallSuccess, CallResult, BackendRequest, BackendMs, BackendResult
+
+// 6. What was thrown behind the failed requests? Join the exceptions to the failed requests on OperationId.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where Success == false
+| project OperationId, FailedRequest = Name
+| join kind=inner (
+    AppExceptions
+    | project OperationId, ExceptionRole = AppRoleName, ExceptionType
+  ) on OperationId
+| summarize exceptions = count() by FailedRequest, ExceptionRole, ExceptionType
+| order by exceptions desc
+
+// 7. A stored metric: the performance counters the distro sends. Which ones exist?
+AppPerformanceCounters
+| where TimeGenerated > ago(1h)
+| summarize by Name, Category, Counter
+
+// 8. Chart one of them: the memory each service's process uses.
+AppPerformanceCounters
+| where TimeGenerated > ago(1h)
+| where Name contains "Private Bytes"
+| summarize avg_bytes = avg(Value) by AppRoleName, bin(TimeGenerated, 1m)
+| render timechart
+
+// 9. What did the containers print meanwhile? The console lines of both apps, oldest first (workspace table, no OperationId here).
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(30m)
+| where ContainerAppName_s in ("api", "backend")
+| project TimeGenerated, ContainerAppName_s, Log_s
+| order by TimeGenerated asc

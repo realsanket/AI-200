@@ -1,0 +1,14 @@
+[
+  {
+    "question": "How do I reset my password?",
+    "answer": "Choose Forgot password on the sign-in page. We send a reset link to your email address; open it and choose a new password."
+  },
+  {
+    "question": "I forgot my password. How can I choose a new one?",
+    "answer": "Choose Forgot password on the sign-in page. We send a reset link to your email address; open it and choose a new password."
+  },
+  {
+    "question": "How do I download my invoice?",
+    "answer": "Open Billing, then Invoices, select the month you need, and choose Download to save the invoice as a PDF."
+  }
+]
