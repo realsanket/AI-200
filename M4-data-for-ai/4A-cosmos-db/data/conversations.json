@@ -1,0 +1,66 @@
+[
+  {
+    "id": "message-001",
+    "conversationId": "chat-101",
+    "role": "user",
+    "message": "How do I reset my password?",
+    "status": "new",
+    "createdAt": "2026-03-02T09:00:00Z"
+  },
+  {
+    "id": "message-002",
+    "conversationId": "chat-101",
+    "role": "assistant",
+    "message": "Open Settings, choose Security, then select Reset password.",
+    "status": "sent",
+    "createdAt": "2026-03-02T09:00:05Z"
+  },
+  {
+    "id": "message-003",
+    "conversationId": "chat-101",
+    "role": "user",
+    "message": "I did not get the reset email.",
+    "status": "new",
+    "createdAt": "2026-03-02T09:02:10Z"
+  },
+  {
+    "id": "message-004",
+    "conversationId": "chat-102",
+    "role": "user",
+    "message": "Can I download last month's invoice?",
+    "status": "new",
+    "createdAt": "2026-03-02T10:15:00Z"
+  },
+  {
+    "id": "message-005",
+    "conversationId": "chat-102",
+    "role": "assistant",
+    "message": "Yes. Open Billing and select Invoices.",
+    "status": "sent",
+    "createdAt": "2026-03-02T10:15:04Z"
+  },
+  {
+    "id": "message-006",
+    "conversationId": "chat-103",
+    "role": "user",
+    "message": "How do I cancel my subscription?",
+    "status": "new",
+    "createdAt": "2026-03-02T11:30:00Z"
+  },
+  {
+    "id": "message-007",
+    "conversationId": "chat-103",
+    "role": "assistant",
+    "message": "Open Billing, select Subscription, then Cancel plan.",
+    "status": "sent",
+    "createdAt": "2026-03-02T11:30:06Z"
+  },
+  {
+    "id": "message-008",
+    "conversationId": "chat-103",
+    "role": "user",
+    "message": "Will I lose my data if I cancel?",
+    "status": "new",
+    "createdAt": "2026-03-02T11:31:20Z"
+  }
+]
