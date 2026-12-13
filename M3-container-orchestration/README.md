@@ -1,0 +1,10 @@
+# M3 · Container orchestration and scaling
+
+Run, update and scale containers: Azure Container Apps first, then Azure Kubernetes Service.
+
+Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
+
+| Section | Example | Resource group |
+|---|---|---|
+| [3A · Azure Container Apps](3A-container-apps/) | a versioned API: revisions, traffic and scaling | `rg-demo-ai200-m3-aca` |
+| [3B · Azure Kubernetes Service](3B-aks/) | a highly available API: three pods and a rolling update | `rg-demo-ai200-m3-aks` |
