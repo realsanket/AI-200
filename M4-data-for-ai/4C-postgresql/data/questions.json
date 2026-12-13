@@ -1,0 +1,22 @@
+[
+  {
+    "question": "I can't remember my password. How do I get back into my account?",
+    "category": "Security",
+    "language": "en"
+  },
+  {
+    "question": "Where do I find my invoice for last month?",
+    "category": "Billing",
+    "language": "en"
+  },
+  {
+    "question": "How do I stop my subscription from renewing?",
+    "category": "Billing",
+    "language": "en"
+  },
+  {
+    "question": "What is the tallest mountain in the world?",
+    "category": "Billing",
+    "language": "en"
+  }
+]
