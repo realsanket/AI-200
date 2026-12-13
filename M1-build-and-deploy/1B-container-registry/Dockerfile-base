@@ -1,0 +1,6 @@
+# A base image of your own, built in your registry by the base-image lab.
+# Building it again with a new BASE_RELEASE changes the image under the same tag, like a patched base.
+FROM python:3.13-slim
+
+ARG BASE_RELEASE=1
+ENV BASE_RELEASE=$BASE_RELEASE

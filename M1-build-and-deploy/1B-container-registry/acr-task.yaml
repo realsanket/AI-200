@@ -1,0 +1,7 @@
+# Three steps run by `az acr run`: build the image, push it, run it. $Registry and $ID are filled in by ACR Tasks.
+version: v1.1.0
+steps:
+  - build: -t $Registry/version-page:$ID --build-arg IMAGE_TAG=acr-run -f Dockerfile .
+  - push:
+      - $Registry/version-page:$ID
+  - cmd: $Registry/version-page:$ID python --version
