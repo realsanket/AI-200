@@ -1,0 +1,30 @@
+# The version page as a container app. Fill in the two placeholders first (the README shows how):
+#   <IDENTITY_ID>  the resource ID of the managed identity that may pull from your registry
+#   <REGISTRY>     your registry's name
+# The environment and the app's name are not in this file: they come from the command line.
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    "<IDENTITY_ID>": {}
+properties:
+  configuration:
+    ingress:
+      external: true
+      targetPort: 8000
+    registries:
+      - server: <REGISTRY>.azurecr.io
+        identity: "<IDENTITY_ID>"
+  template:
+    revisionSuffix: v1
+    containers:
+      - name: version-page
+        image: <REGISTRY>.azurecr.io/version-page:1.0
+        env:
+          - name: APP_MESSAGE
+            value: "Hello from Azure Container Apps"
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+    scale:
+      minReplicas: 0
+      maxReplicas: 3
