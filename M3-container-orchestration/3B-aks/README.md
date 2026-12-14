@@ -8,6 +8,8 @@ settings and a secret, and troubleshoot a pod that will not start, a container t
 ready, and a Service that reaches nothing. The page shows the version, the image tag, the message, whether a secret arrived, and
 which pod answered, so you can see every step.
 
+![What you build in this section: an AKS cluster that pulls the version page from your registry and runs it as a Deployment of three pods behind a public Service, an internal Service and an autoscaler](images/what-you-build.png)
+
 **An AKS cluster costs money for as long as it exists, even when nothing is running on it.** The nodes are virtual machines billed by
 the time they exist, and the Service gets a public IP address. Delete the resource group as soon as you finish (see
 [Clean up](#clean-up)).
