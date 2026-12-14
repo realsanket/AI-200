@@ -1,4 +1,4 @@
-// KQL basics over the container logs: where, project, summarize, render.
+// KQL basics over the container logs: where, project, extend, summarize, distinct, order by, render.
 //
 // Run these in the workspace's Logs page (the Log Analytics workspace, KQL mode).
 // The table is ContainerAppConsoleLogs_CL: every line a container prints, in the columns that end in _s.
@@ -41,3 +41,21 @@ ContainerAppConsoleLogs_CL
 | where TimeGenerated > ago(1h)
 | summarize lines = count() by ContainerAppName_s, bin(TimeGenerated, 1m)
 | render timechart
+
+// extend: add a calculated column to every row. (project keeps columns; extend adds one.)
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| extend call_failed = Log_s has "failed"
+| project TimeGenerated, ContainerAppName_s, call_failed, Log_s
+
+// distinct: the unique values of a column. It lists them; it does not count them (summarize count() does).
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| distinct ContainerAppName_s
+
+// No where on time here: the Logs page's Time range picker (set it to "Last 24 hours") limits the query for you.
+// summarize gives one row per app, not one per line. order by sorts on the count column, not on the app name; try
+// "| order by ContainerAppName_s asc" to see an alphabetical sort.
+ContainerAppConsoleLogs_CL
+| summarize lines = count() by ContainerAppName_s
+| order by lines desc
