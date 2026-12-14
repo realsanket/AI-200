@@ -39,4 +39,5 @@ container = client.get_database_client(os.environ["COSMOS_DATABASE"]).get_contai
 
 for article, vector in zip(articles, vectors):
     container.upsert_item({**article, "embedding": vector})
-    print(f"stored {article['id']}: {article['content']} ({len(vector)} numbers)")
+    # The embedding is stored as a JSON array of numbers, never as a Base64 string.
+    print(f"stored {article['id']}: {article['content']} ({type(vector).__name__} of {len(vector)} numbers)")
