@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Off-camera setup for section 3A: what the Container Apps lectures start from.
 # Makes a resource group, a container registry that holds version-page:1.0 and version-page:2.0 (built in the cloud),
-# and a user-assigned managed identity that may pull from that registry. Writes the names to .env.
+# a user-assigned managed identity that may pull from that registry, and a key vault with one fake secret that the same
+# identity may read. Writes the names to .env.
 #
 #   ./setup.sh [resource-group] [location]
 set -euo pipefail
@@ -46,14 +47,37 @@ REGISTRY_ID=$(az acr show --name "$REGISTRY" --query id --output tsv)
 az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \
   --role AcrPull --scope "$REGISTRY_ID" --output none
 
+# A key vault with one fake secret. Key Vault is taught in section 2A: this section only teaches the Container Apps
+# reference to it.
+VAULT="kvaca${RANDOM}${RANDOM}"  # 3 to 24 characters, unique across Azure
+az keyvault create --name "$VAULT" --resource-group "$GROUP" --location "$LOCATION" \
+  --enable-rbac-authorization true --output none
+VAULT_ID=$(az keyvault show --name "$VAULT" --query id --output tsv)
+az role assignment create --role "Key Vault Secrets Officer" \
+  --assignee-object-id "$(az ad signed-in-user show --query id --output tsv)" \
+  --assignee-principal-type User --scope "$VAULT_ID" --output none
+# A new role assignment takes a few minutes to apply: try the write again until it works.
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  az keyvault secret set --vault-name "$VAULT" --name backend-api-key --value "fake-backend-api-key-0001" \
+    --output none 2>/dev/null && break
+  [ "$attempt" = 10 ] && { echo "Could not store the secret: run ./setup.sh again in a few minutes."; exit 1; }
+  sleep 20
+done
+# The app's identity may only read secret values (the Key Vault Secrets User role).
+az role assignment create --role "Key Vault Secrets User" --assignee-object-id "$PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal --scope "$VAULT_ID" --output none
+
 cat > .env <<ENV
 RESOURCE_GROUP=$GROUP
 LOCATION=$LOCATION
 REGISTRY=$REGISTRY
 IDENTITY_ID=$IDENTITY_ID
+KEY_VAULT_NAME=$VAULT
+SECRET_URI=https://$VAULT.vault.azure.net/secrets/backend-api-key
 ENV
 
 echo "Resource group: $GROUP"
 echo "Registry:       $REGISTRY.azurecr.io  (images: version-page:1.0, version-page:2.0)"
 echo "Identity:       $IDENTITY  (AcrPull on the registry)"
+echo "Key vault:      $VAULT  (secret backend-api-key; the identity has Key Vault Secrets User)"
 echo "The names are in .env. When you are done: az group delete --name $GROUP --yes --no-wait"

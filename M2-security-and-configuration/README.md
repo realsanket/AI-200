@@ -6,5 +6,5 @@ Every section stands on its own: start at any of them. Each one's README has its
 
 | Section | Example | Resource group |
 |---|---|---|
-| [2A · Azure Key Vault](2A-key-vault/) | secure AI API credentials | `rg-demo-ai200-m2-keyvault` |
-| [2B · Azure App Configuration](2B-app-configuration/) | settings, labels and a feature flag | `rg-demo-ai200-m2-appconfig` |
+| [2A · Azure Key Vault](2A-key-vault/) | secure AI API credentials: references, SDK reads, versions and rotation | `rg-demo-ai200-m2-keyvault` |
+| [2B · Azure App Configuration](2B-app-configuration/) | settings, labels, a Key Vault reference and feature flags, read by a managed identity | `rg-demo-ai200-m2-appconfig` |

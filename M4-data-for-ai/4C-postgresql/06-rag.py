@@ -1,7 +1,8 @@
 """Retrieve documents with a metadata filter and a distance threshold, then answer from them.
 
-Shows: the retrieval half of RAG. Rows must match category and language, be close enough to the
-question, and only those go to the model. A question with no close document never reaches it.
+Shows: the retrieval half of RAG. The HNSW index is built first, after the documents and their embeddings are loaded.
+Rows must match category and language (equality, not LIKE), be close enough to the question, and only those go to the
+model. A question with no close document never reaches it.
 Needs: the embeddings from 05-store-and-search.py. CHAT_DEPLOYMENT in .env turns on the answer;
 without it the script prints the prompt it would send.
 Run:   python 06-rag.py
@@ -16,6 +17,14 @@ from models import client, embed, load_json, to_pgvector
 MAX_DISTANCE = 0.6
 
 with connect() as conn:
+    # Build the vector index after the load: the table already holds its rows and embeddings. HNSW can be built on an empty
+    # table too, but loading first and indexing after is faster than maintaining the index row by row.
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS documents_embedding_hnsw_idx ON documents "
+        "USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)"
+    )
+    print("HNSW index created after the load")
+
     for item in load_json("questions.json"):
         print(f"\nQuestion: {item['question']}  [{item['category']}, {item['language']}]")
         documents = conn.execute(

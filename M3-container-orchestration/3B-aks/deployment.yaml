@@ -31,10 +31,18 @@ spec:
                   name: version-page-secret
                   key: app-secret
                   optional: true
+          # readinessProbe: a pod is in the Service only while it answers. livenessProbe: Kubernetes restarts the
+          # container when it stops answering.
           readinessProbe:
             httpGet:
               path: /health
               port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
           resources:
             requests:
               cpu: 100m

@@ -48,13 +48,13 @@ Both print a line for every request, so there is always something in the console
 
 | Lecture | Files |
 |---|---|
-| Azure Monitor: metrics, logs and Log Analytics | no files: a concept |
+| Azure Monitor: metrics, logs and Log Analytics | no files: a concept. The table names it shows are queried in [queries 14 and 15 of the diagnose file](queries/02-diagnose-failures-and-latency.kql) |
 | Collect container logs using Azure Monitor | `setup.sh`, `api/`, `backend/`, and the section below |
-| KQL: where, project, summarize and render | [queries/01-container-logs.kql](queries/01-container-logs.kql) |
-| OpenTelemetry: traces, spans and context propagation | no files: a concept |
-| Instrument Python services with OpenTelemetry | `api/app.py`, `backend/app.py` and the section below |
-| Follow a distributed request in Application Insights | the section below |
-| KQL: diagnose failures, latency and queryable metrics | [queries/02-diagnose-failures-and-latency.kql](queries/02-diagnose-failures-and-latency.kql) |
+| KQL: where, project, summarize and render | [queries/01-container-logs.kql](queries/01-container-logs.kql) (queries 1 to 10) |
+| OpenTelemetry: traces, spans and context propagation | no files: a concept. The pipeline it draws is built in [otel-by-hand/pipeline.py](otel-by-hand/pipeline.py) |
+| Instrument Python services with OpenTelemetry | `api/app.py`, `backend/app.py`, [otel-by-hand/pipeline.py](otel-by-hand/pipeline.py) and the section below |
+| Follow a distributed request in Application Insights | [otel-by-hand/pipeline.py](otel-by-hand/pipeline.py) and the section below |
+| KQL: diagnose failures, latency and queryable metrics | [queries/02-diagnose-failures-and-latency.kql](queries/02-diagnose-failures-and-latency.kql) (queries 1 to 15) |
 
 ### Collect container logs using Azure Monitor
 
@@ -106,8 +106,17 @@ at once); `--type system` is what the Container Apps service writes about the ap
 the stream open. In the portal it is each app's **Log stream** page, not **Logs**.
 
 **2. The workspace: stored, a few minutes late.** The environment sends every console and system line to the Log Analytics
-workspace. Expect a delay of several minutes before new lines can be queried. Then, from the command line (the first time, the
-CLI asks to install the `log-analytics` extension: `az extension add --name log-analytics`):
+workspace. `setup.sh` set that up when it created the environment (this is its line; you do not run it again), with the two
+options that name the destination and the workspace:
+
+```bash
+az containerapp env create --name "$ENVIRONMENT" --resource-group "$GROUP" --location "$LOCATION" \
+  --logs-destination log-analytics --logs-workspace-id "$WORKSPACE_ID" --output none
+```
+
+The apps need no code for this: it is the environment that collects what they print. Expect a delay of several minutes before new
+lines can be queried. Then, from the command line (the first time, the CLI asks to install the `log-analytics` extension:
+`az extension add --name log-analytics`):
 
 ```bash
 az monitor log-analytics query --workspace "$WORKSPACE_ID" --output table \
@@ -117,6 +126,11 @@ az monitor log-analytics query --workspace "$WORKSPACE_ID" --output table \
 **3. The portal.** Open the workspace, select **Logs**, switch to KQL mode, and find the two tables under **Custom logs** on the
 **Tables** tab: `ContainerAppConsoleLogs_CL` and `ContainerAppSystemLogs_CL`. Run the same query there. A table appears once its
 first record has arrived.
+
+One workspace can take the logs of other compute as well, each in a table of its own: an AKS cluster's container logs go to
+`ContainerLogV2`, and a function app's logs to `FunctionAppLogs`. This section deploys only Container Apps, so those two tables
+do not exist in your workspace. [Query 15 of the diagnose file](queries/02-diagnose-failures-and-latency.kql) reads all three in
+one query, and says what happens when a table is missing.
 
 ### KQL: where, project, summarize and render
 
@@ -148,6 +162,19 @@ line cannot be inside a query); put the cursor in one and press `Shift+Enter`.
 | 5 | `where` with `has` | the lines that say a call failed |
 | 6 | `summarize` | how many times each app printed each line |
 | 7 | `bin`, `render` | the same counting per minute, drawn as a chart |
+| 8 | `extend` | add a calculated column to every row |
+| 9 | `distinct` | the unique values of a column, without counting them |
+| 10 | `summarize`, `order by` | one row per group, sorted by the count; the time comes from the Time range picker |
+
+Each operator has one job. `where` filters rows. `project` picks columns. `extend` adds a column. `summarize` aggregates: one row
+per group, not one per line. `distinct` lists the unique values and does not count them. `order by` sorts. `render` draws a
+chart. `project`, `extend`, `distinct` and `render` neither filter rows nor aggregate them: a question that asks for a time
+filter and a count needs `where` and `summarize`.
+
+Queries 2 to 9 each carry their own `where TimeGenerated > ago(1h)`. Query 10 leaves the time to the Logs page instead, on
+purpose: the page has a **Time range** dropdown, set to **Last 24 hours** by default, and every query returns only records inside
+it. In query 10, `order by lines desc` sorts on the count, so the app that printed the most lines is first. It is not an
+alphabetical sort by app name; change the last line to `order by ContainerAppName_s asc` to see that one.
 
 ### Instrument Python services with OpenTelemetry
 
@@ -177,7 +204,10 @@ azure-monitor-opentelemetry==1.8.12
 - Give each service its own name with `OTEL_SERVICE_NAME`: it becomes the cloud role name, and two services that send to one
   Application Insights resource must have different ones to show as separate nodes on the application map. Each Dockerfile sets it
   (`api`, `backend`).
-- The distro's default sampler keeps at most five traces per second, so send requests one after another, not in a burst.
+- The distro's default sampler keeps at most five traces per second, so send requests one after another, not in a burst. Sampling
+  is the part of the pipeline that decides which traces to keep. For the distro you choose it with two environment variables:
+  `OTEL_TRACES_SAMPLER=microsoft.fixed_percentage` and `OTEL_TRACES_SAMPLER_ARG=0.1` keep about one trace in ten, instead of the
+  default `microsoft.rate_limited` at five traces per second. The by-hand pipeline below sets the sampler in code.
 
 **Run it on your machine first.** `.env` holds the connection string, and `load_dotenv()` finds it. From this folder, once:
 
@@ -230,6 +260,65 @@ Stop the local servers (`Ctrl+C`) and send requests to the deployed api once the
 curl --silent --output /dev/null --write-out "%{http_code} %{time_total}s\n" --request POST "https://$API_FQDN/process-document"
 ```
 
+**The same pipeline, by hand.** `configure_azure_monitor()` creates a tracer provider, the Azure Monitor trace exporter and a
+`BatchSpanProcessor` that connects them, and registers the provider as the global one. [otel-by-hand/pipeline.py](otel-by-hand/pipeline.py)
+builds the same parts one by one, in the order a trace needs them:
+
+| # | Part | The line | What it does |
+|---|---|---|---|
+| 1 | Tracer provider | `provider = TracerProvider(sampler=...)`, then `trace.set_tracer_provider(provider)` | makes tracers and holds the sampler; registered as the global provider first, before `trace.get_tracer(...)` and before any span exists |
+| 2 | Exporter | `AzureMonitorTraceExporter(connection_string=...)` | sends spans to Azure Monitor |
+| 3 | Span processor | `BatchSpanProcessor(exporter)`, then `provider.add_span_processor(...)` | connects the exporter to the provider: hands each ended span to the exporter, in batches |
+| 4 | Spans | `with tracer.start_as_current_span("process_request"):` | the work you want traced |
+
+The script needs no package beyond the ones you installed: the distro brings the OpenTelemetry SDK, the exporter and the
+`requests` instrumentation, and the script reads the connection string from `.env`, as the apps do. Start the backend and the api
+as above (two terminals), then in a third, from this folder (run `source .venv/bin/activate` there too):
+
+```bash
+cd otel-by-hand
+OTEL_SERVICE_NAME=client python pipeline.py
+```
+
+```
+sending traceparent: 00-<trace id>-<span id>-<flags>
+the api answered 500
+```
+
+The api answers 500 because the backend is still slow. The first line is the `traceparent` header: the version (`00`), the trace
+ID, the ID of the span that sends it, and the flags.
+
+- `BatchSpanProcessor` queues ended spans and sends them in the background, in batches. `SimpleSpanProcessor`, from the same
+  module, sends each span at once, when it ends. Neither one decides which traces are kept: they only move spans, and so does the
+  exporter. The last line of the script, `provider.force_flush()`, sends what the batch processor still holds before the script
+  ends.
+- The sampler is on the provider. `ParentBased(root=...)` keeps the decision of the caller when a span has a parent; `root`
+  decides only for a trace that starts here, which is every trace of this script. By default (`APP_ENV` unset) the root keeps
+  every trace, which is what you want while testing: `ALWAYS_ON`. With `APP_ENV=production` it is `TraceIdRatioBased(0.1)`: about
+  one trace in ten, a statistical target and not an exact count. `TraceIdRatioBased` on its own would ignore the caller's
+  decision, which is why it sits inside `ParentBased`. OpenTelemetry's pages for other languages write the same three samplers as
+  `AlwaysOnSampler`, `ParentBasedSampler` and `TraceIdRatioBasedSampler(0.1)`.
+- A span does not cross the network by itself. The script puts the current context into the request headers with `inject`, and the
+  api's Flask instrumentation reads the `traceparent` header and continues the trace. The other way is to instrument the HTTP
+  client, so that every call it makes carries the header: `PROPAGATE=instrument`. With neither, the api starts a trace of its own.
+  The next section runs all three.
+
+**Moving from the old Application Insights SDK.** Three steps, in this order: instrument the code with the OpenTelemetry SDK (the
+lines above), configure the exporter (the connection string, or `AzureMonitorTraceExporter`), redeploy (`az containerapp update`
+makes a new revision). `TelemetryClient.TrackEvent()` belongs to the old Application Insights SDK, not to OpenTelemetry: take
+such calls out, and use one instrumentation path, not two. A metrics "view" in the OpenTelemetry SDK customizes the metrics the SDK
+outputs. It has no part in correlating traces.
+
+**Azure Functions (not part of this example).** A function app has a host process and a worker process, and OpenTelemetry is
+enabled in both: in the host's `host.json` and in your code project. From Microsoft's how-to for Python:
+
+- in `host.json`, add `"telemetryMode": "OpenTelemetry"` at the root (the `logging.applicationInsights` section of `host.json`
+  then no longer applies);
+- keep the app setting `APPLICATIONINSIGHTS_CONNECTION_STRING`, and set `PYTHON_APPLICATIONINSIGHTS_ENABLE_TELEMETRY` to `true`,
+  so that the host lets the Python worker send its logs itself and does not add a second, host-level copy;
+- put `azure-monitor-opentelemetry` in `requirements.txt`, and call `configure_azure_monitor()` in `function_app.py` (the page says
+  the app setting makes that call unnecessary).
+
 ### Follow a distributed request in Application Insights
 
 One failed request, read from the front door to the backend. Send one more (the backend is still slow), then, a few minutes later,
@@ -258,12 +347,58 @@ union AppRequests, AppDependencies
 This runs in the workspace's **Logs**, so it uses the workspace table names `AppRequests` and `AppDependencies`. `Type` is the
 name of the table each row came from. Three rows come back: the api's request, the api's call, and the backend's request.
 
+**Send the request with and without its context.** Those rows joined because the `requests` instrumentation put the trace context
+into the api's call to the backend. A span on its own does not do that. [otel-by-hand/pipeline.py](otel-by-hand/pipeline.py) makes the
+same call from a third service, `client`, and you can run it three ways. From the `otel-by-hand` folder, with the api and the
+backend running (on your machine as in the previous section, or the deployed api, which you point it at first):
+
+```bash
+export API_URL="https://$API_FQDN/process-document"
+```
+
+```bash
+OTEL_SERVICE_NAME=client python pipeline.py                        # sends the traceparent header
+OTEL_SERVICE_NAME=client PROPAGATE=none python pipeline.py         # sends nothing
+OTEL_SERVICE_NAME=client PROPAGATE=instrument python pipeline.py   # the requests instrumentation sends it
+```
+
+The first run prints the `traceparent` it sends. A few minutes later, in the workspace's **Logs**:
+
+```kusto
+union AppRequests, AppDependencies
+| where TimeGenerated > ago(30m)
+| where AppRoleName in ("client", "api", "backend")
+| where Name in ("process_request", "POST /process-document", "POST /process")
+| project TimeGenerated, OperationId, Type, AppRoleName, Name, DurationMs, Success
+| order by OperationId, TimeGenerated asc
+```
+
+The `Name` filter leaves out the SDK's own housekeeping calls. Each run is one group of rows with the same `OperationId`:
+
+- **With the context sent** (the first run), the `client`, `api` and `backend` rows share one `OperationId`: it is the trace ID
+  that the `traceparent` header carried. The `client` row comes from the `AppDependencies` table, because a span that is not a
+  server span is stored as a dependency.
+- **With `PROPAGATE=none`**, the `client` span has an `OperationId` of its own, and the api and the backend have another: one
+  request, two traces. The span alone did not join them.
+- **With `PROPAGATE=instrument`**, the `client` rows, the api's and the backend's share one `OperationId` again, without any
+  `inject` code. The `client` has one more row, the HTTP call to the api that the `requests` instrumentation recorded.
+
 ### KQL: diagnose failures, latency and queryable metrics
 
 Open [queries/02-diagnose-failures-and-latency.kql](queries/02-diagnose-failures-and-latency.kql) in the workspace's **Logs**. The
 queries use the workspace tables: `AppRequests`, `AppDependencies`, `AppExceptions`, `AppPerformanceCounters`, and the container
 logs table `ContainerAppConsoleLogs_CL`. If you open **Logs** from the Application Insights resource instead, the same data is
-`requests`, `dependencies` and `exceptions`, with other column names (`timestamp`, `duration`, `operation_Id`, `cloud_RoleName`).
+`requests`, `dependencies` and `exceptions`, with other column names. It is one set of data with two sets of names, and you will
+meet either one:
+
+| In the workspace's Logs | In the Application Insights resource's Logs |
+|---|---|
+| `AppRequests`, `AppDependencies` | `requests`, `dependencies` |
+| `TimeGenerated` | `timestamp` |
+| `DurationMs` | `duration` |
+| `OperationId`, `OperationName` | `operation_Id`, `operation_Name` |
+| `AppRoleName` | `cloud_RoleName` |
+| `ResultCode`, `Success`, `Name`, `ItemCount` | `resultCode`, `success`, `name`, `itemCount` |
 
 | Query | Table | Question |
 |---|---|---|
@@ -275,14 +410,46 @@ logs table `ContainerAppConsoleLogs_CL`. If you open **Logs** from the Applicati
 | 6 | `AppRequests`, `AppExceptions` | What was thrown behind the failed requests? |
 | 7, 8 | `AppPerformanceCounters` | A stored metric: which counters exist, and the memory each service's process uses. |
 | 9 | `ContainerAppConsoleLogs_CL` | What did the containers print meanwhile? |
+| 10 | `AppRequests` | How many requests per result code, most frequent first? |
+| 11 | `AppRequests` | How many failures per operation in the last 30 minutes? |
+| 12 | `AppRequests` | The average request duration per service. |
+| 13 | `AppRequests`, `AppDependencies` | The average dependency duration of failed requests, per operation: `where`, `join`, `summarize`. |
+| 14 | `requests`, `dependencies` | The same questions as 10, 12 and 13, in the Application Insights resource's own table and column names. |
+| 15 | `ContainerAppConsoleLogs_CL`, `ContainerLogV2`, `FunctionAppLogs` | One query over the logs of several services (a one-time analysis). |
+
+Queries 1 to 13 and 15 run in the workspace's **Logs**. Query 14 runs from the Application Insights resource's **Logs**: open it
+there, because those names do not exist in the workspace. Both naming forms are in use, so query 14 repeats queries 10, 12 and 13
+in the resource form.
 
 The SDK's own HTTP calls (it fetches its configuration, and looks for Azure metadata) are recorded as dependencies and exceptions
 too, each in a trace of its own. Queries 4 and 6 are written so that they do not count them.
 
+**Queries 10 to 13: the same few operators, put together.** Query 10 groups requests by result code (`summarize request_count =
+count() by ResultCode`) and sorts on the count (`order by request_count desc`): one row per result code, most frequent first, not
+one row per request and not an alphabetical list of codes. Run `AppRequests | take 5` first to see the rows it collapses. Query 11
+filters with `where`, then counts per operation with `summarize`. Query 12 averages `DurationMs` per `AppRoleName`.
+`sum(ItemCount)` counts events when sampling is on; `count()` counts only the stored rows. Queries 10 to 14 use `count()`: in
+this demo you send requests one after another, so sampling drops nothing and the two give the same number.
+
+Query 13 is the join, written in the order that keeps it cheap: start from the requests, cut them by time, keep only the failed
+ones, then `join` the dependencies on `OperationId` (cut by time too, inside the subquery, and reduced to the two columns the
+next step needs), and `summarize` last. Each filter shrinks the data before the join, so the join has less to match. The join
+key is the trace ID, `on OperationId`. The join keeps every dependency of a failed request, including the calls that succeeded.
+To average only the failed calls, add `| where Success == false` inside the subquery. Query 5 is cut the same way, on all three
+of its sides.
+
+**Query 15: one look at the logs of several services.** When logs sit in several tables, for example AKS, Container Apps and
+Functions in one workspace, a one-time analysis is a KQL query in **Logs**. A workbook is for a report you keep and share, the
+activity log records management operations on your resources (creating, changing, deleting), and a Python function would be code you
+write and keep. The query cuts each table down to the same three columns first, because each names them differently (`PodName`,
+`AppName`, `ContainerAppName_s`), and then puts the rows together with `union`. Only the Container Apps table has rows in this
+workspace. `isfuzzy=true` lets `union` run when a table does not exist: each missing table gives a warning in the query status,
+not an error.
+
 Read the result of query 5 for the root cause: the api's request failed (500) after about a second; its call to the backend failed
 after about the same time; the backend's own request ran about three seconds and succeeded. **Root cause: a backend timeout.** The
 backend was not broken, it was slower than the api is willing to wait, and the console line from query 9 says the same:
-`Read timed out. (read timeout=1)`. `sum(ItemCount)` counts events when sampling is on; `count()` counts only the stored rows.
+`Read timed out. (read timeout=1)`.
 
 Now make the backend fail instead of slow, and read the difference: the call comes back at once with 500, the backend's request
 is the failed one, and query 6 lists a `RuntimeError`.

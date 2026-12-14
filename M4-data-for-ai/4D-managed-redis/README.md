@@ -2,7 +2,7 @@
 
 How Redis makes an AI application faster. The example is **faster AI answers with a semantic cache**: Redis as a cache in front of a slow call, as a vector database that finds items by meaning, and finally as a cache that reuses an answer when a new question means almost the same as one it has already answered.
 
-This is **Azure Managed Redis**, not Azure Cache for Redis: it listens on port 10000 (Azure Cache for Redis uses 6380) and is managed with `az redisenterprise`.
+This is **Azure Managed Redis**, not Azure Cache for Redis: it listens on port 10000 (Azure Cache for Redis uses 6380) and is managed with `az redisenterprise`. The Redis commands and the Python code are the same for both; what differs is how you create and size the cache, the port, and the module list.
 
 ## Starting state
 
@@ -32,11 +32,11 @@ pip install -r requirements.txt
 | Lecture | Files |
 |---|---|
 | Azure Managed Redis and caching | no files: a concept |
-| Create Azure Managed Redis and connect from Python | README section below, `01-connect.py`, `connection.py` |
+| Create Azure Managed Redis and connect from Python | README section below, `01-connect.py`, `connection.py`, `.env.example`, `setup.sh` |
 | Redis data types | `02-data-types.py` |
-| Expiration, eviction and invalidation | no files: a concept (the `03-cache-aside.py` lab uses it) |
+| Expiration, eviction and invalidation | no files: a concept (the [expiry and eviction notes](#expiration-eviction-and-invalidation-the-notes-behind-the-lab) below, and the `03-cache-aside.py` lab) |
 | Implement cache-aside with expiry and invalidation | `03-cache-aside.py`, `data/documents.json` |
-| Redis vector indexing and similarity search | `04-vector-index.py`, `models.py`, `make-fixture.py` |
+| Redis vector indexing and similarity search | `04-vector-index.py`, `models.py`, `make-fixture.py`, `data/questions.json`, `data/embeddings.json` |
 | Build a simple semantic cache | `05-semantic-cache.py`, `data/questions.json` |
 
 ### Create Azure Managed Redis and connect from Python
@@ -97,7 +97,46 @@ The script prints `PING: True` and `GET: Hello from Azure Managed Redis!`. There
 python 02-data-types.py
 ```
 
-One example of each type, with the commands that read it back: a **string** (and `INCR`, a counter), a **hash** (named fields under one key, like a row), a **list** (a queue: push on one end, pop from the other), a **set** (unique members, no order) and a **sorted set** (members ranked by a score: the most viewed help articles). Redis reads data by key. Searching by value needs a module such as RediSearch, which the vector lab uses. The script deletes its `demo:` keys when it ends.
+One example of each type, with the commands that read it back: a **string** (and `INCR`, a counter), a **hash** (named fields under one key, like a row), a **list** (a queue: push on one end, pop from the other), a **set** (unique members, no order) and a **sorted set** (members ranked by a score: the most viewed help articles). The hash also gets `EXPIRE ... 600`, a time to live of 600 seconds, ten minutes, on the whole key, and the script prints the seconds left. Redis reads data by key. Searching by value needs a module such as RediSearch, which the vector lab uses. The script deletes its `demo:` keys when it ends.
+
+### Expiration, eviction and invalidation: the notes behind the lab
+
+Three different things keep a cache honest, and they answer different questions:
+
+| Mechanism | Question it answers | Set with |
+|---|---|---|
+| **Expiration** (TTL) | How long may an entry live? | `EX` on `SET`, or `EXPIRE` on any key, in seconds |
+| **Eviction** | Which entries go when memory is full? | the database's eviction policy |
+| **Invalidation** | What happens when the source data changes? | your code: delete the key |
+
+**Absolute and sliding expiration.** An *absolute* expiration is set once, when the entry is stored: it ends that many seconds later, however often the entry is read. This is the one for "purge AI summaries five minutes after creation, regardless of how often they are accessed" and "AI responses expire exactly 24 hours after they are cached": `SET key value EX 300`, or `EXPIRE key 86400`. *Sliding* expiration starts the time again on every read (a call to `EXPIRE` in the read path), so a popular entry never expires, and a stale one can stay a long time. `PERSIST` goes further: it removes the expiry, so the key lives until it is evicted or deleted, the opposite of a purge. Sliding is something your code does on each read (an `EXPIRE`, or `GETEX key EX seconds` to read and renew in one command); the lab shows both.
+
+**A TTL alone does not keep data fresh.** If the rule is "results stay for ten minutes, but must not be returned after the data changes", you need two things: a **ten-minute TTL on each key** (the cap on age) and **a delete of the affected keys when the source changes** (so a stale result cannot survive until the deadline). In the cache-aside pattern the application owns that: the code that writes the data deletes the cache entry. Making the TTL longer or shorter does not help, and neither does a change of eviction policy or more memory.
+
+**Telling others.** When more than one reader holds the data (several API instances), the writer can also **publish an invalidation message on a Redis channel** (`PUBLISH`), and each reader subscribes (`SUBSCRIBE`) and removes the keys it holds. This is event-driven invalidation, and it is the reactive mechanism for catalog or metadata updates. Pub/Sub is fire and forget: a message goes to the subscribers connected at that moment, and a subscriber that was disconnected misses it. The TTL is what limits the damage, so keep both.
+
+**Two things that sound related and are not.** *Persistence* (RDB snapshots, AOF) keeps data across a restart: durability, not freshness. *Keyspace notifications* report events such as a key expiring or being deleted, which is useful for monitoring. Neither one deletes a stale cache entry when your source data changes.
+
+**Eviction.** When the cache is full, Redis removes keys by its eviction policy. The policies:
+
+| Policy (CLI name) | Removes |
+|---|---|
+| `noeviction` (`NoEviction`) | nothing: writes that need memory fail |
+| `allkeys-lru` (`AllKeysLRU`) | the least recently used keys, of any key |
+| `allkeys-lfu` (`AllKeysLFU`) | the least frequently used keys, of any key |
+| `volatile-lru`, `volatile-lfu` | the same, but only among keys that have a TTL |
+| `volatile-ttl` (`VolatileTTL`) | keys with the shortest time left, among keys that have a TTL |
+| `allkeys-random`, `volatile-random` | random keys |
+
+The default is `VolatileLRU`. That is the policy to question when embeddings live under keys such as `doc:42` without a TTL: with a `volatile-*` policy, a key with no TTL can never be evicted, so memory fills with keys nobody reads. To keep the **frequently used embeddings in memory and let the rarely used ones go**, use an `allkeys-*` policy: `allkeys-lru` removes the least recently used, and `allkeys-lfu` follows access frequency most directly. `EXPIRE` is not an eviction strategy (it is a time limit on one key), `volatile-ttl` ignores how often a key is read, and `noeviction` means no key ever leaves. Eviction is a policy on the database, read and changed with the CLI:
+
+```bash
+az redisenterprise database show --resource-group $GROUP --cluster-name $CACHE --query evictionPolicy --output tsv
+az redisenterprise database update --resource-group $GROUP --cluster-name $CACHE --eviction-policy AllKeysLRU
+az redisenterprise database update --resource-group $GROUP --cluster-name $CACHE --eviction-policy VolatileLRU
+```
+
+The first command prints `VolatileLRU` on a cache you have not changed; the second changes the policy; the third puts it back. The quickstart notes that a cache in a geo-replication group cannot change its eviction policy after it is created.
 
 ### Implement cache-aside with expiry and invalidation
 
@@ -105,13 +144,14 @@ One example of each type, with the commands that read it back: a **string** (and
 python 03-cache-aside.py
 ```
 
-The cache-aside pattern: look in Redis first; on a **miss**, call the slow source and store the result; on a **hit**, return it without touching the source. The slow source here is a simulated call (`time.sleep`), so nothing else has to exist. The output shows:
+The cache-aside pattern: look in Redis first; on a **miss**, call the slow source and store the result; on a **hit**, return it without touching the source. The slow source here is a simulated call (`time.sleep`), so nothing else has to exist. The output shows, in order:
 
 - The first read is a miss and takes about as long as the simulated call; the second is a hit and takes a fraction of it.
-- The key's **TTL**: the entry was stored with `EX`, so Redis removes it by itself when the time is up.
-- **Invalidation.** The article changes in the backend, but until the entry expires the cache still returns the old copy. Deleting the key with `DEL` makes the next read fetch the new one.
+- The key's **TTL**: the entry was stored with `EX=600`, ten minutes. The script prints the seconds left after the first read, waits two seconds, reads again and prints the seconds left again. The number went down: a plain read does not renew an absolute TTL.
+- **Sliding expiration**, for contrast: a read that calls `EXPIRE` puts the TTL back to 600, and `PERSIST` turns it into `-1`, no expiry. Then the script sets the ten minutes again.
+- **Invalidation.** The article changes in the backend, but nobody tells the cache, and the read still returns the old copy. Then `update_article()` does what a write path should do: change the source, `DEL` the cached key, and `PUBLISH` the key name on a channel. A thread that stands for a second API instance is subscribed to that channel and removes its own copy when the message arrives. The next read is a miss and caches the new article.
 
-Expiry and eviction are different. A TTL removes a key at a time you chose; eviction removes keys when memory is full, by the cache's eviction policy. The default is `volatile-lru`: only keys that have a TTL are candidates for eviction, so a cache entry stored without a TTL is never evicted.
+Expiry and eviction are different, as the notes above say: a TTL removes a key at a time you chose; eviction removes keys when memory is full, by the cache's eviction policy.
 
 ### Redis vector indexing and similarity search
 
@@ -119,21 +159,33 @@ Expiry and eviction are different. A TTL removes a key at a time you chose; evic
 python 04-vector-index.py
 ```
 
-It creates an index on the hashes whose key starts with `doc:`, stores six support documents each with its embedding, and runs two queries for the first sample question:
+It stores six support documents as hashes whose key starts with `doc:`, each with its embedding and a ten-minute TTL, and then walks through three states for the first sample question. The code that stores a document is the code to be able to read:
+
+```python
+r.hset("doc:1", mapping={"title": "Password reset", "embedding": vector_bytes})
+r.expire("doc:1", 600)
+```
+
+`HSET` writes the fields of a hash, and the embedding is one of them, as bytes. `EXPIRE` puts ten minutes (600 seconds) on the whole key. **Nothing in these two lines makes the vector searchable.** That takes an index:
+
+1. **No index: the search finds nothing.** The script runs the nearest-neighbor query before any index exists, and prints what Redis answers: an error, not a list of results. The embeddings are in Redis, and that is not enough. If a chatbot's vector queries do not return matches while the embeddings are stored, the fix is to create a vector index on the field, with the right key prefix, vector type, dimension and distance metric, not to add a metadata index, geo-replication or a TTL.
+2. **A FLAT index.** `FT.CREATE` with a `VECTOR` field. Redis indexes the hashes that already exist, in the background. The two queries then print their results:
 
 ```
 *=>[KNN 3 @embedding $query_vec AS distance]
 @category:{Billing}=>[KNN 3 @embedding $query_vec AS distance]
 ```
 
+3. **An HNSW index.** The script drops the index (keeping the hashes) and creates it again on the same keys with `HNSW`, then runs the same two queries. Only one word in the `VectorField` changes.
+
 What each part means:
 
-- `FT.CREATE` with a `VECTOR` field. `DIM` must equal your embedding model's output size, and `DISTANCE_METRIC` should be `COSINE` for text embeddings. The script reads the size from the model.
-- The algorithm is `FLAT`, an exact search; Learn suggests it for small sets, under 10,000 vectors. `HNSW` is the approximate index for large sets: change the word in `VectorField` and the index builds a graph instead.
-- A vector is stored as **raw bytes**, four per number (`FLOAT32`). Redis indexes a hash in the background as soon as you write it; there is no separate indexing step.
+- The schema needs a field of the **vector** type for the embedding (a numeric field holds a number, and a tag field holds a category to filter by), and an index configuration. `DIM` must equal your embedding model's output size, and `DISTANCE_METRIC` should be `COSINE` for text embeddings. The script reads the size from the model.
+- `FLAT` is an exact search: it compares the query with every vector. Learn suggests it for small sets, under 10,000 vectors. `HNSW` is the approximate index for large sets: it builds a graph of neighbors, so a query follows the graph instead of reading every vector. It answers faster at scale, can miss a true neighbor, and uses more memory. For low-latency approximate search over a large retrieval workload, the choice is a vector field with an **HNSW** index. Its optional settings have defaults (`M` 16, `EF_CONSTRUCTION` 200, `EF_RUNTIME` 10); the lab leaves them out.
+- A vector is stored as **raw bytes**, four per number (`FLOAT32`). Because Redis indexes a hash as soon as it is written, a document stored after the index exists is searchable without another step; and a hash that expires leaves the index with it.
 - A KNN query needs `DIALECT 2`, and the query vector is bytes too. `KNN 3` returns the three nearest, however far away they are.
 - `distance` is a distance, not a similarity: for `COSINE`, 0 means identical and 2 means opposite, and **smaller is closer**.
-- The second query puts a tag filter before `=>`: Redis narrows to Billing documents first and finds the nearest three among them.
+- The second query puts a tag filter before `=>`: Redis narrows to Billing documents first and finds the nearest three among them. A tag index is metadata for filtering; it does not enable vector search by itself.
 
 **Where the embeddings come from.** With `EMBEDDING_DEPLOYMENT` and `AZURE_OPENAI_ENDPOINT` in `.env`, `models.py` calls your deployment, signed in with Microsoft Entra: an `OpenAI` client pointed at `<endpoint>/openai/v1/` with a bearer token for `https://ai.azure.com/.default`, and your deployment name as the model. Without them it reads `data/embeddings.json`. To write that file from your own deployment:
 
@@ -161,8 +213,9 @@ The three sample questions in [data/questions.json](data/questions.json) show th
 
 Things a real cache also needs, and this one only hints at:
 
-- **A TTL by use case.** Seconds to minutes for prices and status, hours to days for stable FAQ answers. Here a hit does not extend the entry's life, so a popular answer still expires.
+- **A TTL by use case.** Seconds to minutes for prices and status, hours to days for stable FAQ answers. The TTL is absolute, set when the answer is stored: a hit does not extend the entry's life, so a popular answer still expires on schedule.
 - **Partitions.** The index and key prefix here carry a version (`support-v1`). A real cache also separates tenants, users and models, and changes the version when the prompt or the model changes; otherwise it can return an answer made under other rules.
+- **An index for scale.** The lab uses `FLAT`, an exact search, because it holds three questions. A cache that keeps many thousands of answers would use `HNSW`, as `04-vector-index.py` shows.
 - **Honest costs.** Every request still pays for an embedding and a Redis lookup. Only a hit saves the model call, so measure the hit rate before you count on savings.
 - **Where not to cache.** Personalized, regulated, safety-critical or time-sensitive answers.
 

@@ -3,7 +3,9 @@
 This section builds a serverless document-processing API. One function accepts a document job over HTTP and answers with a job id.
 A second one processes jobs as they arrive on a Service Bus queue. A third puts a job on that queue with an output binding. Each
 is its own small function app: you run it on your machine, and you deploy the first one to Azure on the Flex Consumption plan,
-with a Key Vault reference in its settings. No real summarization model: the triggers, bindings and settings are the point.
+with a Key Vault reference in its settings. A fourth app shows the other triggers and bindings (a Storage queue, a blob and a
+timer), and the `deploy/` folder shows how a team deploys the app from a pipeline instead of a laptop. No real summarization
+model: the triggers, bindings and settings are the point.
 
 A job looks like this:
 
@@ -50,13 +52,118 @@ secrets), so each lab below shows the values to put in your own. Run all command
 
 | Lecture | Files |
 |---|---|
-| Azure Functions: triggers and bindings | no files: a concept |
+| Azure Functions: triggers and bindings | a concept with a short demo: [Azure Functions: triggers and bindings](#azure-functions-triggers-and-bindings), [functions/triggers-and-bindings/](functions/triggers-and-bindings/) |
 | Set up Azure Functions in VS Code | [Set up Azure Functions in VS Code](#set-up-azure-functions-in-vs-code) |
-| Build a document submission API using an HTTP trigger | [functions/http-trigger/](functions/http-trigger/) |
-| Hosting plans: Flex Consumption and alternatives | no files: a concept |
-| Configure and deploy a function app, including a Key Vault reference | [Configure and deploy a function app](#configure-and-deploy-a-function-app-including-a-key-vault-reference), [functions/http-trigger/](functions/http-trigger/) |
-| Process a document job using a Service Bus trigger | [functions/servicebus-trigger/](functions/servicebus-trigger/) |
-| Queue a job using an output binding | [functions/servicebus-output/](functions/servicebus-output/) |
+| Build a document submission API using an HTTP trigger | [Build a document submission API](#build-a-document-submission-api-using-an-http-trigger), [functions/http-trigger/](functions/http-trigger/) |
+| Hosting plans: Flex Consumption and alternatives | a concept: [Hosting plans](#hosting-plans-flex-consumption-and-alternatives) |
+| Configure and deploy a function app, including a Key Vault reference | [Configure and deploy a function app](#configure-and-deploy-a-function-app-including-a-key-vault-reference), [functions/http-trigger/](functions/http-trigger/), [deploy/main.bicep](deploy/main.bicep), [deploy/main.bicepparam](deploy/main.bicepparam), [deploy/deploy-function.yml](deploy/deploy-function.yml) |
+| Process a document job using a Service Bus trigger | [Process a document job](#process-a-document-job-using-a-service-bus-trigger), [functions/servicebus-trigger/](functions/servicebus-trigger/) |
+| Queue a job using an output binding | [Queue a job](#queue-a-job-using-an-output-binding), [functions/servicebus-output/](functions/servicebus-output/) |
+
+### Azure Functions: triggers and bindings
+
+A function has exactly one **trigger**: the thing that wakes it. It can also have any number of **bindings**. An input binding
+brings data to the function before it runs. An output binding takes what the function produces and writes it somewhere.
+The function's code then holds no storage or messaging code: it receives a value and sets a value.
+
+Six triggers are worth knowing:
+
+| Trigger | What starts the function | Where you meet it |
+|---|---|---|
+| HTTP | A caller sends a request and waits for the answer. | `submit_job` in [functions/http-trigger/](functions/http-trigger/) |
+| Timer | A schedule. | `tick` in [functions/triggers-and-bindings/](functions/triggers-and-bindings/) |
+| Queue Storage | A message arrives on an Azure Storage queue. | `process` in [functions/triggers-and-bindings/](functions/triggers-and-bindings/) |
+| Blob Storage | A blob appears in a container. | The input and output bindings below read and write blobs; the trigger itself is not built here. |
+| Event Grid | An event arrives from Azure Event Grid, for example a blob was created. | The Event Grid section. A blob upload that must start processing at once, with no scanning, is the Event Grid trigger on the blob-created event. |
+| Service Bus | A message arrives on a Service Bus queue or topic subscription. | `process_job` in [functions/servicebus-trigger/](functions/servicebus-trigger/) |
+
+A change to a document in Azure Cosmos DB is a seventh trigger: the Cosmos DB trigger. When a document being written is
+what starts the work, for example generating a new embedding, that is the trigger to pick. The Cosmos DB section builds it.
+
+To pick the trigger, ask what starts the work. A caller waiting for an answer: HTTP. Background work taken from a queue:
+Queue Storage or Service Bus. A fixed schedule: Timer.
+
+The demo in [functions/triggers-and-bindings/](functions/triggers-and-bindings/) runs on your machine against Azurite and uses
+no Azure resource. One HTTP function writes a job to a Storage queue with an output binding. A queue-triggered function reads
+the job, reads `config/settings.json` from Blob Storage with an input binding, and writes `results/<documentId>.json` with a
+blob output binding. A timer function logs every five minutes. Set it up like the first app (the next lab explains each step):
+a virtual environment, `pip install -r requirements.txt`, and Azurite running. Its settings file is
+`local.settings.json.example`:
+
+```bash
+cd functions/triggers-and-bindings
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp local.settings.json.example local.settings.json
+```
+
+```json
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true"
+  }
+}
+```
+
+With Azurite running, put the settings file where the input binding looks for it, in the container `config` of the local
+storage account. `UseDevelopmentStorage=true` as the connection string makes the Azure CLI talk to Azurite on your machine
+and nothing else:
+
+```bash
+az storage container create --connection-string "UseDevelopmentStorage=true" --name config
+az storage blob upload --connection-string "UseDevelopmentStorage=true" --container-name config --name settings.json --file settings.json
+```
+
+Start the app:
+
+```bash
+func start
+```
+
+```
+Functions:
+
+	submit: [POST] http://localhost:7071/api/submit
+
+	process: queueTrigger
+
+	tick: timerTrigger
+```
+
+In a second terminal, send a job:
+
+```bash
+curl -i -X POST http://localhost:7071/api/submit \
+  -H "Content-Type: application/json" \
+  -d '{"documentId": "doc-001", "operation": "summarize"}'
+```
+
+The answer starts with `HTTP/1.1 202 Accepted`. In the `func start` terminal, `Executing 'Functions.process'` follows within a
+second, with the reason `New queue message detected on 'doc-jobs'`, and the function logs the job and the settings it read:
+
+```
+Processing doc-001 (summarize) with settings {'summaryLength': 'short', 'language': 'en'}
+```
+
+The output binding wrote the result. List the blobs in the container `results`:
+
+```bash
+az storage blob list --connection-string "UseDevelopmentStorage=true" --container-name results --query "[].name" --output tsv
+```
+
+```
+doc-001.json
+```
+
+The timer fires at every fifth minute of the clock and logs `The timer fired. Past due: False`.
+
+The three functions answer three exam points. A queue-triggered function takes the work off the HTTP request, so the caller
+does not wait for it, and the result is persisted in Storage. A blob input binding gives an HTTP-triggered function the
+contents of a blob without any storage code in it: the HTTP trigger stays the trigger, and the input binding only supplies
+data. And the same `host.json` has the `concurrency` block that the Service Bus lab explains.
 
 ### Set up Azure Functions in VS Code
 
@@ -88,6 +195,19 @@ project without the VS Code files is:
 ```bash
 func init my-first-app --worker-runtime python --model V2
 ```
+
+`func init` makes the project and fixes its language: `--worker-runtime python` is the part that says Python. A project has
+one language, chosen here. `func init` does not add a function. `func new` adds one function to a project that exists, from a
+template:
+
+```bash
+cd my-first-app
+func new --template "Http Trigger" --name MyHttpTrigger --authlevel function
+```
+
+It prints that the function `MyHttpTrigger` was created from the `Http Trigger` template, and adds it to `function_app.py`.
+`--authlevel` is the authorization level, which the template asks for if you leave the flag out. `func new --help` lists the
+other options.
 
 The new folder holds `function_app.py` (the functions, declared with decorators), `host.json` (settings for the whole app),
 `local.settings.json` (your settings, local only) and `requirements.txt`. The folders in `functions/` were made this way and then
@@ -168,6 +288,64 @@ curl -i -X POST http://localhost:7071/api/jobs -H "Content-Type: application/jso
 No key was needed. When you run functions locally, authorization is disabled whatever level the trigger declares; after you
 publish, the level is enforced.
 
+**What the decorator says.** Read the two lines that matter in `submit_job`: `FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)`
+and `methods=["POST"]`. The first means a caller must send a function key. The second means the function answers `POST` only: a
+`GET` to the same address does not run it. In C# the same two facts sit in one attribute on the function's parameter:
+
+```csharp
+[HttpTrigger(AuthorizationLevel.Function, "post")] HttpRequest req
+```
+
+`AuthorizationLevel.Function` is the Python `AuthLevel.FUNCTION`, and `"post"` is the list of methods. A key can travel in
+the query string, as `?code=<key>`, or in the `x-functions-key` header. The deploy lab calls the deployed app with the key, without
+it, and with `GET`, so you can see each of these rules enforced.
+
+**What the handler does.** `submit_job` does not echo the body back unchecked. It parses the JSON, rejects a body that is
+not JSON or that has no `documentId` and `operation` with a 400, and only then builds the job. A handler that returned the
+request body as it came, without looking at it, would return anything a caller sent.
+
+**Why 202.** An HTTP response ends after at most 230 seconds on every hosting plan, whatever `functionTimeout` says: the
+limit is on the load balancer, not on the function. A request that takes longer gets a 502 from the load balancer, and the
+function keeps running with no way to answer. So a request that starts long work must not wait for it. The function
+accepts the request, hands the work to a queue, and answers `202 Accepted` with a job id; a second function takes the job off
+the queue (the Service Bus labs below). The caller can ask for the result later with the id.
+
+**Retries.** A client that times out sends the same request again. If the handler makes a new random job id each time, the
+retry makes a second job. Use the id of the request as the job id, and keep a durable record of the ids you accepted, so a retry
+finds its job instead of creating another one. Service Bus can do the second part for you: with duplicate detection on the
+queue and the request id as the `message_id`, the queue drops the second copy (the Service Bus section shows it). The same
+idea, for any function that can run twice on the same input, is in
+[Designing Azure Functions for identical input](https://learn.microsoft.com/azure/azure-functions/functions-idempotent).
+
+### Hosting plans: Flex Consumption and alternatives
+
+This lecture is a concept. The hosting plan decides how a function app scales, what it can run, and how long a run can take.
+This table is from the Azure Functions hosting documentation:
+
+| Plan | Code and containers | Timeout, default and maximum | Also |
+|---|---|---|---|
+| Flex Consumption | Linux code. Containers: a worker-only image, in preview. | 30 minutes, unbounded | Always-ready instances, virtual network integration, up to 1,000 instances. |
+| Premium | Code on Windows, and code or containers on Linux. | 30 minutes, unbounded | Always-ready and pre-warmed instances, virtual network integration. Up to 100 instances on Windows and 20 to 100 on Linux. |
+| Dedicated (App Service) | Code and containers. | 30 minutes, unbounded with Always On | Manual scale or autoscale. |
+| Consumption (legacy) | Code on Windows. Linux is retired. No containers. | 5 minutes, 10 minutes | Up to 200 instances on Windows. |
+| Azure Container Apps | Containers only. | 30 minutes, unbounded | Up to 1,000 replicas. |
+
+Flex Consumption is the plan this section deploys to. It is the Linux code successor of the Consumption plan, which is now
+legacy. A container image is a reason to leave it: choose Premium or Dedicated for a full custom image, or Container Apps.
+
+One rule holds on every plan, and it is not in the table: **an HTTP response ends after 230 seconds at most**, whatever the
+plan's timeout says. The timeout in the table is how long a function can run. A caller waiting on an HTTP response gives up
+sooner.
+
+Four questions to ask in the exam:
+
+- A Windows app deployed as code, with event-driven scaling and requests of 1 to 10 minutes: Consumption, with
+  `functionTimeout` in `host.json` raised from its default of 5 minutes to the 10-minute maximum. It is the plan with the
+  highest instance limit among the Windows choices (200). Say that it is legacy now.
+- A Linux app deployed as a custom container image, with event-driven scaling: Premium.
+- Long-running work that must always be warm: Premium, or Flex Consumption with always-ready instances.
+- An HTTP trigger that must answer in under four minutes however long the work is: accept, queue, answer `202`.
+
 ### Configure and deploy a function app, including a Key Vault reference
 
 Creates a function app on the Flex Consumption plan, gives it an identity, lets that identity read the secret, points an
@@ -175,6 +353,19 @@ application setting at the secret with a Key Vault reference, and deploys the HT
 serverless plan: with no always-ready instances, the app only costs money while it executes functions. First check that your
 region supports it, and choose names. The storage account and the function app names must be unique in Azure, so they carry the
 random `NAME_SUFFIX` from `.env`:
+
+The order of the steps matters, and it is the order of a secure deployment:
+
+1. Create the function app.
+2. Assign the app an identity.
+3. Grant that identity access to the vault.
+4. Add the Key Vault references to the app's settings.
+5. Deploy the code.
+
+Each step needs the one before it. The identity belongs to the app, so it cannot exist before the app. The vault can grant
+access only to an identity that exists. A reference resolves only once that identity can read the vault. And the code that
+reads the setting should not start before the setting is there. The commands below follow this order, and each one is
+numbered in a comment.
 
 ```bash
 az functionapp list-flexconsumption-locations --query "sort_by(@, &name)[].{Region:name}" --output table
@@ -189,6 +380,7 @@ app runs Python 3.13:
 az storage account create --name "$STORAGE_ACCOUNT" --location "$LOCATION" \
   --resource-group "$RESOURCE_GROUP" --sku Standard_LRS --allow-blob-public-access false
 
+# Step 1: create the function app
 az functionapp create --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" \
   --storage-account "$STORAGE_ACCOUNT" --flexconsumption-location "$LOCATION" \
   --runtime python --runtime-version 3.13
@@ -198,15 +390,38 @@ The second command also creates an Application Insights resource in the same gro
 identity. The app itself holds no password: it signs in as itself and the resources it uses list what it may do.
 
 ```bash
+# Step 2: assign the app an identity
 az functionapp identity assign --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP"
 PRINCIPAL_ID="$(az functionapp identity show --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" \
   --query principalId --output tsv)"
 ```
 
-A Key Vault reference uses the app's system-assigned identity, and the vault (which uses Azure RBAC) must give that identity the
-**Key Vault Secrets User** role:
+There are two kinds of managed identity. A **system-assigned** identity is part of the app: you turn it on for the app, and
+it is deleted when the app is deleted, so the access it had goes with it. A **user-assigned** identity is an Azure resource of
+its own: you create it, assign it to one or more apps, and it stays when an app is deleted. This lab uses the system-assigned
+identity, because the access should end with the app. A Key Vault reference uses the app's system-assigned identity unless you
+say otherwise.
+
+Now the vault must let that identity read secrets. A Key Vault has two permission models, which you can see in the portal,
+on the vault's **Access configuration** page:
+
+| Model | How access is granted | What this identity needs |
+|---|---|---|
+| Azure role-based access control | A role assignment on the vault. | The **Key Vault Secrets User** role. |
+| Vault access policy | An access policy on the vault. | The `get` permission on secrets. |
+
+The lab's vault uses Azure RBAC (`setup.sh` created it with `--enable-rbac-authorization true`), so the grant is a role
+assignment. On a vault that uses access policies, the same grant is a policy:
 
 ```bash
+az keyvault set-policy --name "$KEY_VAULT_NAME" --object-id "$PRINCIPAL_ID" --secret-permissions get
+```
+
+Do not run that command on this vault. On a vault in RBAC mode an access policy has no effect: the identity still cannot read
+the secret until it has a role. Match the grant to the vault's model.
+
+```bash
+# Step 3: grant the identity access to the vault
 VAULT_ID="$(az keyvault show --resource-group "$RESOURCE_GROUP" --name "$KEY_VAULT_NAME" --query id --output tsv)"
 az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \
   --role "Key Vault Secrets User" --scope "$VAULT_ID"
@@ -214,9 +429,10 @@ az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-princi
 
 A role assignment can take up to 10 minutes to apply. Now the application setting. Its value is a Key Vault reference,
 `@Microsoft.KeyVault(VaultName=<vault>;SecretName=<secret>)`, instead of the secret itself. The app's code reads
-`SUMMARIZER_API_KEY` like any other setting and gets the secret's value:
+`SUMMARIZER_API_KEY` like any other setting and gets the secret's value. The code does not change:
 
 ```bash
+# Step 4: add the Key Vault reference to the app settings
 az functionapp config appsettings set --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" \
   --settings "SUMMARIZER_API_KEY=@Microsoft.KeyVault(VaultName=$KEY_VAULT_NAME;SecretName=$SECRET_NAME)"
 az functionapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" \
@@ -227,6 +443,7 @@ The list shows the reference text, not the secret. Changing a setting restarts t
 is not published (settings in it are not copied to Azure unless you ask), which is why the setting above had to be made in Azure:
 
 ```bash
+# Step 5: deploy the code
 cd functions/http-trigger
 func azure functionapp publish "$FUNCTION_APP"
 ```
@@ -254,9 +471,62 @@ app receives the reference text itself, and `config_check` says `missing`. The u
 not applied yet), a secret that does not exist, or a typo in the reference. In the portal, open the app setting from the
 function app's environment variables: its dialog shows the reference's status.
 
+The same Key Vault reference works on any plan that supports it, a Premium app included: the app needs an identity, and the
+vault needs to grant it read access.
+
+#### The function key
+
+`submit_job` has the authorization level `FUNCTION`, which the local host ignored. Now call the deployed app three ways. Get
+the host name and a function key first (treat the key like a password):
+
+```bash
+FUNCTION_URL="https://$(az functionapp show --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" --query defaultHostName --output tsv)"
+FUNCTION_KEY="$(az functionapp function keys list --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" --function-name submit_job --query default --output tsv)"
+BODY='{"documentId": "doc-001", "operation": "summarize"}'
+```
+
+```bash
+# No key
+curl -i -X POST "$FUNCTION_URL/api/jobs" -H "Content-Type: application/json" -d "$BODY"
+
+# With the key, in the query string
+curl -i -X POST "$FUNCTION_URL/api/jobs?code=$FUNCTION_KEY" -H "Content-Type: application/json" -d "$BODY"
+
+# With the key, in a header
+curl -i -X POST "$FUNCTION_URL/api/jobs" -H "x-functions-key: $FUNCTION_KEY" -H "Content-Type: application/json" -d "$BODY"
+
+# The right key, the wrong method
+curl -i "$FUNCTION_URL/api/jobs?code=$FUNCTION_KEY"
+```
+
+Read the status line of each answer. The call with no key is refused before your function runs: the status is in the 4xx
+range, and your function does not run. The two calls with the key answer `202 Accepted` with a job. The `GET` is refused too, even with the key, because the route allows `POST` only. This is the behavior the two lines
+in the decorator promised.
+
 A deployment replaces everything that was in a function app, so one app holds one project. The next two labs run on your machine.
 To run them in Azure, create another function app with the commands above (a new `FUNCTION_APP` name and its own storage account)
 and follow the Azure steps in each lab.
+
+#### Deploy from a pipeline, not from the laptop
+
+This lab deploys with the Azure CLI and Core Tools, from your own machine, because that is the quickest way to see each piece.
+A team that must not deploy from a laptop or a terminal (the rule in many companies) does both parts, the infrastructure and
+the code, from a pipeline. With GitHub Actions the pipeline is a workflow file in the repository. The example here is not
+active: it is in [deploy/](deploy/), not in a `.github/workflows` folder, and it is meant to be read.
+
+- [deploy/main.bicep](deploy/main.bicep) is the function app of this lab as Bicep: the storage account, the Flex Consumption plan,
+  the app with its system-assigned identity, the **Key Vault Secrets User** role assignment on the vault, and the application
+  setting with the Key Vault reference. The resources depend on each other in the order of the five steps above.
+  [deploy/main.bicepparam](deploy/main.bicepparam) holds the values.
+- [deploy/deploy-function.yml](deploy/deploy-function.yml) runs on a push to `main`. It signs in with OpenID Connect
+  (`azure/login`), so there is no password or key in GitHub. It deploys the Bicep file with `azure/bicep-deploy`, and then, in a
+  second job that waits for the first, deploys the code with `Azure/functions-action`.
+
+The pipeline's identity is a user-assigned managed identity with a federated credential for the repository. It needs the
+Contributor role on the resource group, and, because `main.bicep` assigns roles, the right to create role assignments there too.
+Its client ID, the tenant ID and the subscription ID are stored as GitHub secrets: they identify the identity, and the token the
+workflow gets from GitHub is what proves it. The answer to "how do we deploy without anyone deploying from their laptop" is
+GitHub Actions running the Bicep deployment and the code deployment, with a scoped identity.
 
 ### Process a document job using a Service Bus trigger
 
@@ -316,6 +586,27 @@ cannot be processed:
 
 `process_job` raises, the execution is logged as `Failed`, and the message comes back. After the tenth delivery it leaves the
 queue: peek the **DeadLetter** sub-queue in Service Bus Explorer, where its dead-letter reason is `MaxDeliveryCountExceeded`.
+
+#### Dynamic concurrency
+
+By default each instance of the app handles a fixed number of messages at once. With dynamic concurrency the host learns the
+right number. Concurrency starts at one for each function, and the host raises it while the instance is healthy and lowers
+it when the instance is overloaded. You turn it on in `host.json`, the file with the settings for the whole app. This folder's
+[`host.json`](functions/servicebus-trigger/host.json) has the block:
+
+```json
+"concurrency": {
+  "dynamicConcurrencyEnabled": true,
+  "snapshotPersistenceEnabled": true
+}
+```
+
+Dynamic concurrency is off until you set it. It supports the Blob Storage, Queue Storage and Service Bus triggers. It does
+not apply to an HTTP or a timer trigger. The host manages the concurrency of each function separately, so one busy function
+does not take the number from another. The setting belongs in `host.json`: not in `function.json`, which describes one
+function's bindings, and not in `local.settings.json`, which holds your local settings. `snapshotPersistenceEnabled` lets the host
+remember what it learned across restarts. The Queue Storage trigger in [functions/triggers-and-bindings/](functions/triggers-and-bindings/)
+has the same block in its `host.json`, and it is the same idea with a Storage queue.
 
 **In Azure.** The deployed app's identity needs a role on the namespace and the connection settings. The role for a trigger is
 **Azure Service Bus Data Receiver**. After creating a second function app and its identity as in the deploy lab (here, `FUNCTION_APP` is
@@ -382,6 +673,11 @@ The answer is `202 Accepted` with the job and its id, as before. In the portal, 
 **Peek Mode** and peek from the start: the job is on the queue. To watch it processed, stop this app and start the trigger from
 the previous lab (or start it on another port with `func start --port 7072` while this one runs): it receives the job and logs
 `Summarizing doc-003`.
+
+The same pattern, with a Storage queue instead of Service Bus, is the `submit` function of the
+[triggers-and-bindings demo](#azure-functions-triggers-and-bindings). There the queue-triggered function that takes the job
+also persists a result to Blob Storage with a blob output binding: queue the work, process it in a second function, and keep
+the result in Storage.
 
 **In Azure.** The role for an output binding is **Azure Service Bus Data Sender**; everything else is as in the trigger lab (a
 function app of its own, the two settings, `func azure functionapp publish`):

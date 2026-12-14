@@ -1,0 +1,38 @@
+# A deliberately broken Deployment for the troubleshooting lab: the readiness probe asks for a path the app does not have.
+# The pod keeps running but is never Ready, so its Service has nothing to send traffic to.
+# Replace <REGISTRY> with your registry's name first (the README shows how).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: version-page-bad-readiness
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: version-page-bad-readiness
+  template:
+    metadata:
+      labels:
+        app: version-page-bad-readiness
+    spec:
+      containers:
+        - name: version-page
+          image: <REGISTRY>.azurecr.io/version-page:1.0
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: version-page-bad-readiness
+spec:
+  type: ClusterIP
+  selector:
+    app: version-page-bad-readiness
+  ports:
+    - port: 80
+      targetPort: 8000

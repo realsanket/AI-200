@@ -25,16 +25,16 @@ source .env
 | Lecture | Files |
 |---|---|
 | Azure App Service: the web app and its plan | no files: a concept |
-| Deploy a Python container to App Service | `setup.sh`, `Dockerfile`, `app.py` |
+| Deploy a Python container to App Service | `setup.sh`, `Dockerfile`, `app.py`, `requirements.txt` |
 | Azure managed identities explained | no files: a concept |
 | Pull a private container image using managed identity | this README: the second lab |
-| Environment variables, secrets, health checks and log stream | `app.py` (`/config`, `/health`) |
+| Environment variables, secrets, health checks and log stream | `app.py` (`/config`, `/health`), this README: the log switches table |
 
 ### Deploy a Python container to App Service
 
 An **App Service plan** is the machine you pay for: its operating system, its size, its price. A **web app** is your app running on a plan. Create a Linux plan, then a web app that runs the image from your private registry.
 
-In the portal: **Create a resource**, **Web App**, with **Publish** set to Container and **Operating System** to Linux. On the **Container** tab choose Azure Container Registry, your registry, the image `version-page` and tag `1.0`. The same in the CLI. The web app name becomes `<name>.azurewebsites.net`, so it must be unique across Azure:
+In the portal: **Create a resource**, **Web App**, with **Publish** set to Container and **Operating System** to Linux. On the **Container** tab choose Azure Container Registry, your registry, the image `version-page` and tag `1.0`. The tab also has an **Identity** field: when you have a managed identity, pick it there instead of using the registry's admin credentials. The same in the CLI. The web app name becomes `<name>.azurewebsites.net`, so it must be unique across Azure:
 
 ```bash
 PLAN=plan-version-page
@@ -60,6 +60,15 @@ az webapp create --resource-group "$RESOURCE_GROUP" --plan "$PLAN" --name "$APP"
   --output none
 ```
 
+This is the quick way, and not a way to leave an app: the registry's admin user (a shared account with full access) and its password, stored with the app. The next lab replaces both. List the stored names (names only, no values):
+
+```bash
+az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP" \
+  --query "[?starts_with(name, 'DOCKER_REGISTRY_SERVER')].name" --output tsv
+```
+
+The registry's address, user name and password are kept in settings named `DOCKER_REGISTRY_SERVER_URL`, `DOCKER_REGISTRY_SERVER_USERNAME` and `DOCKER_REGISTRY_SERVER_PASSWORD`. App Service does not expose these names to your app.
+
 With `--container-registry-url`, the image name is given without the registry. Read the app's address and open it. The first start has to pull the image, so give it a few minutes and reload:
 
 ```bash
@@ -78,6 +87,8 @@ curl "https://$HOST/health"
 ```
 
 After a minute the page answers: `Version 1.0`, the welcome message `Welcome`, and `Answered by` with the instance's name. `/health` returns `{"status":"ok"}`. The image was built in Azure, so it is `linux/amd64` whatever computer you use. A plan costs money for every hour it exists, even when the app is stopped.
+
+`WEBSITES_PORT` is an **app setting**, the first of several you set in this section: App Service hands every app setting to the container as an environment variable, which is how the last part of this section configures the app.
 
 ### Pull a private container image using managed identity
 
@@ -98,6 +109,17 @@ az acr config authentication-as-arm show --registry "$REGISTRY"
 
 The last command shows that the registry accepts Microsoft Entra (ARM audience) tokens, which is the default: managed identity pulls fail with an `UNAUTHORIZED` "token validation failed" error without it. If it is disabled, `az acr config authentication-as-arm update --registry "$REGISTRY" --status enabled` turns it on. The identity exists as soon as you switch it on, but the app uses it for pulls only because of `acrUseManagedIdentityCreds`.
 
+The role depends on the registry's permission mode. This registry uses classic RBAC, so the role is `AcrPull`. On a registry with ABAC repository permissions the same step uses the role `Container Registry Repository Reader`: only the `--role` value changes. Either way the identity gets pull rights only.
+
+This lab uses the app's **system-assigned** identity: it is created by a switch on the app and deleted with the app. A **user-assigned** identity is a separate resource that you create once and attach to one or more apps. If your app uses a user-assigned identity, also tell it which identity to use for pulls, with the identity's client ID:
+
+```bash
+az webapp config set --resource-group "$RESOURCE_GROUP" --name "$APP" \
+  --generic-configurations '{"acrUserManagedIdentityID": "<client-id>"}'
+```
+
+In the portal, the same choice is in **Deployment Center**, on the **Containers** tab: under **Authentication**, choose **Managed Identity**.
+
 Now take the password away: delete the stored registry credentials from the app and turn the registry's admin user off. Do it in this order. Turning the admin user off first would break an app that still uses it.
 
 ```bash
@@ -105,6 +127,18 @@ az webapp config appsettings delete --resource-group "$RESOURCE_GROUP" --name "$
   --setting-names DOCKER_REGISTRY_SERVER_USERNAME DOCKER_REGISTRY_SERVER_PASSWORD --output none
 az acr update --name "$REGISTRY" --admin-enabled false --output none
 ```
+
+Prove that no static credential is left:
+
+```bash
+az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP" \
+  --query "[?starts_with(name, 'DOCKER_REGISTRY_SERVER')].name" --output tsv
+az acr show --name "$REGISTRY" --query adminUserEnabled --output tsv
+```
+
+The first command lists no user name setting and no password setting. A `DOCKER_REGISTRY_SERVER_URL` entry may remain: it is an address, not a credential. The second prints `false`: the admin user is off.
+
+Four ways would not meet "no stored credentials": the registry's admin user, a registry password in the app settings (both removed above), credentials written into the Dockerfile (they end up in the image and in source control), and an ACR webhook (it sends a notice after a push and authenticates nobody). An identity with a role assignment is the one that stores nothing.
 
 An unchanged app may simply reuse the image layers already on its disk, so prove the pull with a new tag. Build version 1.1 in the registry and point the app at it. App Service restarts the app and pulls the new image:
 
@@ -147,7 +181,7 @@ curl "https://$HOST/"
 az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP" --query "[].name" --output tsv
 ```
 
-Settings are encrypted when stored. For secrets, Microsoft recommends Key Vault references: the setting holds a pointer and the app still reads a normal variable. That is the Key Vault section.
+Settings are encrypted when stored. In this lab the secret value sits in the setting itself, to keep the lab small. A case that forbids a secret in app configuration wants a **Key Vault reference** instead: the setting holds `@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<name>)`, the web app's managed identity reads the vault (with the role `Key Vault Secrets User`), and the app still reads a normal environment variable. The other places are wrong ones: a Dockerfile `ENV` line is stored in the image, where anyone who can pull the image can read it; a GitHub secret belongs to GitHub Actions, not to the running app; and a Helm chart package in a registry stores artifacts, not secrets. The lab for Key Vault references is in section 2A (`M2-security-and-configuration/2A-key-vault`), *Use Key Vault references in Azure App Service*.
 
 **Health check** pings a path on every instance every minute. A status from 200 to 299 is healthy. An instance that fails 10 pings in a row (you can lower it to 2) is taken out of the load balancer, and an instance that stays unhealthy for an hour is replaced. In the portal: **Monitoring > Health check**, **Enable**, path `/health`, **Save**. In the CLI:
 
@@ -170,7 +204,24 @@ az webapp log config --name "$APP" --resource-group "$RESOURCE_GROUP" --docker-c
 az webapp log tail --name "$APP" --resource-group "$RESOURCE_GROUP"
 ```
 
-In a second terminal, `curl "https://$HOST/"` a few times: a log line per request appears. If nothing shows, check again in 30 seconds. Press Ctrl+C to stop. In the portal: **Monitoring > Log stream**. If `az webapp log tail` does not work on your plan, the portal's log stream does.
+In a second terminal, `curl "https://$HOST/"` a few times: a log line per request appears. If nothing shows, check again in 30 seconds. Press Ctrl+C to stop. Read back what you switched on:
+
+```bash
+az webapp log show --name "$APP" --resource-group "$RESOURCE_GROUP"
+```
+
+It prints the logging settings, not log lines. The commands and switches of this part do different jobs:
+
+| Switch or command | What it does |
+|---|---|
+| `az webapp log config --docker-container-logging filesystem` | collects the container's STDOUT and STDERR: the console output the stream shows |
+| `az webapp log config --application-logging` | sets application logging (file system or blob storage): another switch, not the one for the container's console output |
+| `az webapp log config --web-server-logging` | sets the web server's own log (file system) |
+| `az webapp log show` | prints the logging settings; no log lines |
+| `az webapp log download` | downloads old log files as a zip; Microsoft notes it may not work with web apps on Linux |
+| `az webapp log tail` | the live stream |
+
+In the portal, turn the container logs on under **Monitoring > App Service logs**, with **Application logging** set to **File System** and then **Save**; the stream is under **Monitoring > Log stream**. If `az webapp log tail` does not work on your plan, the portal's log stream does.
 
 ## Clean up
 

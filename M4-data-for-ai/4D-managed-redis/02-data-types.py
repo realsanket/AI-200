@@ -18,6 +18,11 @@ print("string:", r.get("demo:greeting"), "| tickets opened:", r.get("demo:ticket
 r.hset("demo:ticket:1001", mapping={"title": "Cannot sign in", "status": "open", "category": "Security"})
 print("hash:", r.hget("demo:ticket:1001", "status"), "|", r.hgetall("demo:ticket:1001"))
 
+# EXPIRE sets a time to live, in seconds, on the whole key: all the fields of the hash go together, and 600 is ten minutes.
+# Storing a hash does not make it searchable: that needs an index (04-vector-index.py).
+r.expire("demo:ticket:1001", 600)
+print("hash expires in", r.ttl("demo:ticket:1001"), "seconds (TTL is read in seconds; -1 would mean no expiry)")
+
 # List: ordered, push at one end and pop at the other. A queue of tickets to handle.
 r.rpush("demo:queue", "1001", "1002", "1003")
 print("list: next up", r.lpop("demo:queue"), "| waiting", r.lrange("demo:queue", 0, -1))

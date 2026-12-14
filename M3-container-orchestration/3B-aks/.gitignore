@@ -1,0 +1,3 @@
+# The deployment.yaml with your registry filled in, and the backup the sed edit leaves (see the README)
+deployment.rendered.yaml
+*.bak

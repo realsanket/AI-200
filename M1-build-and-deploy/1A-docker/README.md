@@ -27,7 +27,7 @@ Nothing exists yet, and this section has no `setup.sh`: it runs on your machine 
 | What Docker does | no files: a concept |
 | Set up Python, VS Code and Docker | this README, the first lab below |
 | Build and run a simple Python web app | `app.py`, `requirements.txt` |
-| Write a Dockerfile, build and run the container | `Dockerfile`, `.dockerignore`, `app.py` |
+| Write a Dockerfile, build and run the container | `Dockerfile`, `.dockerignore`, `app.py`, `requirements.txt`, `setup_script.py` |
 
 ### Set up Python, VS Code and Docker
 
@@ -93,18 +93,46 @@ Flask prints a warning that this is a development server. That is why the Docker
 
 ### Write a Dockerfile, build and run the container
 
-Read the `Dockerfile` top to bottom: it is a recipe for an image. `FROM` picks the base image (Python 3.13). `WORKDIR` sets the folder inside the image. `COPY requirements.txt` and `RUN pip install` come before `COPY app.py`: Docker keeps each instruction's result as a layer and reuses a layer until something above it changes, so editing `app.py` does not reinstall the packages. `ARG IMAGE_TAG` and `ENV IMAGE_TAG` carry the tag into the page. `EXPOSE 8000` is a note that the app listens on port 8000; it does not open the port. `CMD` is what the container runs when it starts.
+Read the `Dockerfile` top to bottom: it is a recipe for an image. Five instructions do the main work, in this order:
+
+| Instruction | What it does | When |
+|---|---|---|
+| `FROM` | picks the base image: here Python 3.13, which Docker pulls from Docker Hub (the tag says which version) | build |
+| `WORKDIR` | sets the folder inside the image; the instructions after it work there | build |
+| `COPY` | copies files from the build context into the image | build |
+| `RUN` | runs a command while the image is built | build |
+| `CMD` | the command a container runs when it starts | start |
+
+`RUN` is build time and `CMD` is start time. Keep those two apart: a `RUN` result is stored in the image once, and a `CMD` runs again every time a container starts.
+
+In this Dockerfile, `COPY requirements.txt` and `RUN pip install` come before `COPY app.py`: Docker keeps each instruction's result as a layer and reuses a layer until something above it changes, so editing `app.py` does not reinstall the packages. After `app.py` comes a small setup step, `COPY setup_script.py .` and `RUN python setup_script.py`: the script checks that the packages installed and prints the versions this build uses. If it failed, the build would fail. `ARG IMAGE_TAG` and `ENV IMAGE_TAG` carry the tag into the page. `EXPOSE 8000` is a note that the app listens on port 8000; it does not open the port. `CMD` starts gunicorn.
+
+`COPY . .` is the one-line form of copying: it copies the whole build context (this folder, minus what `.dockerignore` lists) into `WORKDIR`. This Dockerfile copies files by name instead, only to keep the package layer cached.
 
 `.dockerignore` keeps `.venv`, caches and `.env` out of the files Docker sends to the build.
 
-Build the image. The dot at the end is the build context: this folder.
+Build the image. The dot at the end is the build context: this folder. `--progress=plain` prints the output of every step, so you can see what `RUN` prints:
 
 ```bash
-docker build --build-arg IMAGE_TAG=1.0 --tag version-page:1.0 .
+docker build --progress=plain --build-arg IMAGE_TAG=1.0 --tag version-page:1.0 .
 docker image ls version-page
 ```
 
-The build prints one step per Dockerfile instruction. `docker image ls` shows `version-page` with the tag `1.0`.
+The build prints one step per Dockerfile instruction. Find the line that starts `setup_script:`. It looks like this, with your own Python version:
+
+```text
+setup_script: Python 3.13.x, Flask 3.1.3, gunicorn 27.0.1
+```
+
+That line was printed while the image was built, by the `RUN python setup_script.py` step. `docker image ls` shows `version-page` with the tag `1.0`.
+
+`ENV` lines are stored in the image. Print the environment the image carries:
+
+```bash
+docker image inspect --format '{{json .Config.Env}}' version-page:1.0
+```
+
+It prints a JSON list that includes `IMAGE_TAG=1.0` next to the entries of the base image. Anyone who can pull the image can read it, so a secret never goes in an `ENV` line: the next command passes `APP_SECRET` when the container starts, and it is not in the image.
 
 Run it. `--publish 8000:8000` forwards port 8000 of your computer to port 8000 of the container:
 
@@ -112,7 +140,7 @@ Run it. `--publish 8000:8000` forwards port 8000 of your computer to port 8000 o
 docker run --rm --publish 8000:8000 --env APP_MESSAGE="Hello from Docker" --env APP_SECRET=demo-value version-page:1.0
 ```
 
-Open <http://localhost:8000>: `Image tag: 1.0`, your message, `Secret set: yes`, and `Answered by` is now the container's ID, not your computer's name. Stop it with Ctrl+C.
+Open <http://localhost:8000>: `Image tag: 1.0`, your message, `Secret set: yes`, and `Answered by` is now the container's ID, not your computer's name. The terminal shows gunicorn starting, and no `setup_script:` line: that ran once, while the image was built. Only `CMD` runs when a container starts. Stop it with Ctrl+C.
 
 Run a second container from the same image on another port, in the background, and compare the two:
 
@@ -130,10 +158,24 @@ Two containers, one image: the left number of `--publish` is the port on your co
 Build a second image with a different tag and watch the build reuse its layers:
 
 ```bash
-docker build --build-arg IMAGE_TAG=1.1 --tag version-page:1.1 .
+docker build --progress=plain --build-arg IMAGE_TAG=1.1 --tag version-page:1.1 .
 ```
 
-The step that installs the packages reports `CACHED`, because `requirements.txt` did not change; only the last steps run again. Run it the same way as before and the page says `Image tag: 1.1`.
+Every step reports `CACHED`, the package step and the setup step too: no file changed, and `IMAGE_TAG` is only used after them, so Docker reuses every layer and only the image's `IMAGE_TAG` setting differs. The `setup_script:` line is not printed again. Run it the same way as before and the page says `Image tag: 1.1`.
+
+### The same five instructions for ASP.NET Core
+
+This is text to read, not something to run here. A Dockerfile for an ASP.NET Core app named ContosoApp, with a setup script `setupScript.ps1`, uses the same five instructions in the same order. The Dockerfile sits in the same folder as `ContosoApp.dll` and `setupScript.ps1`:
+
+```dockerfile
+FROM mcr.microsoft.com/dotnet/aspnet:<tag that matches your app>
+WORKDIR /apps/ContosoApp
+COPY ./ .
+RUN powershell ./setupScript.ps1
+CMD ["dotnet", "ContosoApp.dll"]
+```
+
+`COPY ./ .` copies the whole build context, the app and the script, into `/apps/ContosoApp`. `RUN` calls the script while the image is built, and `CMD` runs `ContosoApp.dll` when a container starts. Two things to check when you write one. The name `microsoft/aspnetcore:latest` is an old name: .NET images are published as `mcr.microsoft.com/dotnet/aspnet`, and the tag should match the .NET version your app targets. And `RUN powershell ...` only works if the image you pick has that shell, so check that it has the shell your script needs.
 
 ## Clean up
 

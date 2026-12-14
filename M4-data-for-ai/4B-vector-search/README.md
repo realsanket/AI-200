@@ -39,14 +39,54 @@ pip install -r requirements.txt
 
 | Lecture | Files |
 |---|---|
-| Embeddings: meaning as numbers | no files: a concept |
-| Vector similarity, distance and top K | no files: a concept |
-| Exact and approximate vector search | no files: a concept |
+| Embeddings: meaning as numbers | no files: a concept (the [notes below](#embeddings-distance-and-indexes-the-notes-behind-the-labs)) |
+| Vector similarity, distance and top K | no files: a concept (the same notes) |
+| Exact and approximate vector search | no files: a concept (the same notes) |
 | Chunking: prepare documents before embedding | no files: a concept |
 | Deploy an embedding model in Microsoft Foundry | this README, [01-embed-one.py](01-embed-one.py), [.env.example](.env.example) |
-| Create a vector-enabled Cosmos DB container | [02-create-vector-container.py](02-create-vector-container.py), [vector-embedding-policy.json](vector-embedding-policy.json), [indexing-policy.json](indexing-policy.json) |
+| Create a vector-enabled Cosmos DB container | [02-create-vector-container.py](02-create-vector-container.py), [vector-embedding-policy.json](vector-embedding-policy.json), [indexing-policy.json](indexing-policy.json), [indexing-policy-diskann.json](indexing-policy-diskann.json) |
 | Generate embeddings and store them in Cosmos DB | [03-store-embeddings.py](03-store-embeddings.py), [make-fixture.py](make-fixture.py), [data/articles.json](data/articles.json) |
 | Execute semantic similarity searches | [04-search.py](04-search.py) |
+
+### Embeddings, distance and indexes: the notes behind the labs
+
+**An embedding is a list of numbers.** A model reads a sentence and returns a fixed-length list of numbers that stands for its
+meaning (1,536 numbers for `text-embedding-3-small`). In Cosmos DB the list is stored as a JSON array of numbers inside the item,
+next to the text: not a Base64 string, and not the sentence. The model fixes the length, and the container's vector policy has to
+say the same number.
+
+**Closeness is measured by a distance function** that you choose in the vector policy:
+
+| Function | Reads as | Closer means |
+|---|---|---|
+| `cosine` | from -1 to +1 | a higher score |
+| `dotproduct` | from -infinity to +infinity | a higher score |
+| `euclidean` | from 0 up | a lower score |
+
+**Top K is two steps.** `ORDER BY VectorDistance(...)` ranks every article against the question, and `TOP K` keeps the first K. The
+five most similar articles are `SELECT TOP 5 ... ORDER BY VectorDistance(...)`. Always write the `TOP`: without it the query tries to
+return many more results, and costs more RUs and time than it needs to. Offset paging, grouping and the consistency level do not
+rank anything.
+
+**A vector index serves the distance queries on its path.** Without one, `VectorDistance` reads every vector. There are three types:
+
+| Type | Search | Dimension limit | When to use it |
+|---|---|---|---|
+| `flat` | exact (brute force), 100% recall | 505 | small, focused searches |
+| `quantizedFlat` | brute force over compressed vectors, recall slightly under 100% | 4,096 | recommended when a search covers 50,000 vectors or fewer |
+| `diskANN` | approximate, high recall | 4,096 | the best choice when a search covers more than 50,000 vectors |
+
+`quantizedFlat` and `diskANN` need at least 1,000 vectors; with fewer, Cosmos DB scans every vector instead. Quantizing and the
+DiskANN graph exist to cut the RUs of a vector query, so when a vector query's RU charge spikes, the fix is the index type (for
+example from `flat` to `quantizedFlat` or `diskANN`) and its tuning, not a composite index (that is for filters and sorts on
+ordinary properties) and not Strong consistency (which makes reads cost more). The optional `quantizationByteSize` of a
+`quantizedFlat` or `diskANN` index (1 to 512, chosen by the service if you leave it out) sets how coarse the quantizing is: a larger
+value can mean more accurate results at a higher RU cost. Compare recall and the request charge on realistic embeddings before and
+after any change; Learn warns that randomly generated vectors are a poor test.
+
+**The vector policy and the vector index are fixed when the container is created.** The settings of an existing policy or index
+cannot be changed in place: Learn's wording for the way out is to make a new container, or to drop the index and add it again with
+the new settings. This section makes a second container to compare.
 
 ### Deploy an embedding model in Microsoft Foundry
 
@@ -133,12 +173,16 @@ needs are two policies, and **both are set when the container is created**:
   (`/embedding`), their type (`float32`), how closeness is measured (`cosine`: from -1 to +1, higher is closer) and their length
   (`dimensions`), which must equal the length from the previous lab.
 - [indexing-policy.json](indexing-policy.json) adds the vector index, and leaves the vector path out of the normal index so
-  inserts stay cheap. The index type here is `quantizedFlat`: `flat` stops at 505 dimensions, and `quantizedFlat` is recommended
-  when a search covers 50,000 vectors or fewer. `quantizedFlat` and `diskANN` only start to index at 1,000 vectors; below that
-  Cosmos DB scans every vector, which is fine for five articles.
+  inserts stay cheap. The index type here is `quantizedFlat`: `flat` cannot index 1,536 dimensions (its limit is 505), and
+  `quantizedFlat` is recommended when a search covers 50,000 vectors or fewer. `quantizedFlat` and `diskANN` only start to index at
+  1,000 vectors; below that Cosmos DB scans every vector, which is fine for five articles.
+
+Put the two files side by side and check that they match: the vector policy names the path `/embedding`, and the vector index in
+the indexing policy names the same path, `/embedding`. The same path is also in `excludedPaths`, which keeps the vector out of the
+normal index.
 
 If you move to a model with a different length, you create a new container and move the data. The partition key is `/id`, and the
-container has its own throughput, because vector search is not supported on shared throughput.
+container has its own throughput, because vector search is not supported on a shared-throughput database.
 
 Creating a container is a management operation, and Cosmos DB refuses it for a Microsoft Entra sign-in through the Python SDK
 (a 403). So this one script uses the account key. Read it into the environment for this one command; it is not saved in any file:
@@ -164,6 +208,29 @@ az cosmosdb sql container create --account-name "$ACCOUNT" --resource-group "$GR
   --vector-embeddings @vector-embedding-policy.json --idx @indexing-policy.json
 ```
 
+#### The same container with a diskANN index
+
+[indexing-policy-diskann.json](indexing-policy-diskann.json) is the same policy with one change: the vector index type is
+`diskANN` instead of `quantizedFlat`. The vector policy file stays the same, so what changes is only how the container finds
+neighbors; the data, the path and the distance function are the same. Create a second container with it, store the same
+five articles, search, and delete it:
+
+```bash
+export COSMOS_KEY="$(az cosmosdb keys list --name "$ACCOUNT" --resource-group "$GROUP" --query primaryMasterKey --output tsv)"
+COSMOS_CONTAINER=articles-diskann python 02-create-vector-container.py indexing-policy-diskann.json
+unset COSMOS_KEY
+COSMOS_CONTAINER=articles-diskann python 03-store-embeddings.py
+COSMOS_CONTAINER=articles-diskann python 04-search.py
+az cosmosdb sql container delete --account-name "$ACCOUNT" --resource-group "$GROUP" \
+  --database-name support --name articles-diskann --yes
+```
+
+(A value set in the shell wins over `.env`, so the `COSMOS_CONTAINER=` prefix points each script at the second container for that
+one command.) The output of the search is the same kind as before. With five articles both containers scan every vector, because
+five is under the 1,000 vectors that `quantizedFlat` and `diskANN` need, so this lab cannot show a difference between the two. The
+difference shows only above 1,000 vectors, and Learn says randomly generated vectors are a poor test, so the lab does not fake a
+large container.
+
 ### Generate embeddings and store them in Cosmos DB
 
 ```bash
@@ -174,10 +241,14 @@ One embeddings request turns all five article texts into vectors, and each artic
 property:
 
 ```text
-stored DOC-01: How to reset your password (<n> numbers)
-stored DOC-02: How to configure two-factor authentication (<n> numbers)
+stored DOC-01: How to reset your password (list of <n> numbers)
+stored DOC-02: How to configure two-factor authentication (list of <n> numbers)
 ...
 ```
+
+In the portal, open **Data Explorer**, then `articles`, then **Items**, and open one article. The `embedding` property is an array of
+numbers, one number per dimension. It is stored that way on purpose: the vector index reads a numeric array, and a Base64 string
+would not be a vector at all.
 
 From here on the scripts sign in to Cosmos DB with `az login` and your data role, as `setup.sh` set it up.
 
@@ -198,6 +269,7 @@ else and you need a deployment.
 ```bash
 python 04-search.py
 python 04-search.py "I want to stop paying"
+python 04-search.py --k 5
 ```
 
 The script embeds the question with the same model that embedded the articles, then runs one query:
@@ -209,7 +281,8 @@ ORDER BY VectorDistance(c.embedding, @embedding)
 ```
 
 `VectorDistance` appears twice: in `SELECT` to show the score, in `ORDER BY` to rank by it. With `cosine`, a higher score is closer,
-and the closest comes first. `TOP` keeps the best three; always use it, or the search returns many more results and costs more
+and the closest comes first. `ORDER BY` ranks and `TOP` cuts: `TOP` keeps the best three (`--k 5` keeps the best five, which with
+five articles is all of them, ranked); always use it, or the search returns many more results and costs more
 RUs. The output is the three nearest articles with their scores and the request charge of the query:
 
 ```text
@@ -224,6 +297,15 @@ Request charge: <n.nn> RU
 
 The password article should come first. The scores and the order of the other two come from your embedding model; they are not
 fixed numbers.
+
+Run the same query once without `TOP` and read the request charge of each run:
+
+```bash
+python 04-search.py --no-top
+```
+
+With five articles there is little to see, because the query has little to return. On a container with many vectors a query without
+`TOP` reads and returns far more, and costs more RUs and time. That is why the `TOP` is always there.
 
 ## Clean up
 
