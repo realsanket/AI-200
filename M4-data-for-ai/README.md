@@ -2,6 +2,8 @@
 
 How an AI application stores, retrieves and searches information: conversations in Cosmos DB, embeddings and vector search, retrieval in PostgreSQL, and a semantic cache in Redis. Each section has its own small dataset and its own resources.
 
+![Choosing the right data service: four example workloads, each with its Azure service and the setting that decides it](images/what-you-build.png)
+
 Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
 
 | Section | Example | Resource group |
