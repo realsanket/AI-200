@@ -2,6 +2,8 @@
 
 What you need before the first lab, how the sections of this repository work, and how to keep your Azure costs low.
 
+![AI-200 in one picture: six modules, from containers and Azure App Service to secrets, data services, events and monitoring, each with the sections it builds](images/ai-200-in-one-picture.png)
+
 ## Lectures
 
 | Lecture | Files |

@@ -13,6 +13,8 @@ The five articles are in [data/articles.json](data/articles.json):
 | DOC-04 | How to cancel a subscription |
 | DOC-05 | How to update payment details |
 
+![What you build in this section: help articles embedded by a Foundry model and stored with their vectors in Cosmos DB containers that a question searches](images/what-you-build.png)
+
 ## Starting state
 
 This section starts from an Azure Cosmos DB for NoSQL account with an empty database in it. Cosmos DB has its own section; here it

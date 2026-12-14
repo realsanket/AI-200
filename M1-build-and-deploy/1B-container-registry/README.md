@@ -2,6 +2,8 @@
 
 You create a private registry for container images, push an image to it, control who may push and pull, and then let Azure build the image for you: on demand, on every commit to GitHub, when its base image changes and on a schedule. The example is an automated image build pipeline for the **version page**, a small Flask app (`app.py`) that shows its version, the tag its image was built with, a message, whether a secret is set, and which instance answered.
 
+![What you build in this section: a registry that gets the version page from docker push, from az acr build, and from a task on every commit](images/what-you-build.png)
+
 ## Starting state
 
 The only thing you need is the source in this folder (`app.py`, `requirements.txt`, `Dockerfile`, `Dockerfile-base`, `acr-task.yaml`), a signed-in Azure CLI (`az login`), Docker running, and a GitHub account for the last three labs. There is no `setup.sh`: the registry is the thing this section teaches, so you create it in the first lab, in a new resource group. Nothing here depends on another section.

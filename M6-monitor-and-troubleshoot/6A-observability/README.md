@@ -6,6 +6,8 @@ document and can be told to be slow or to fail. You collect their container logs
 follow one request across both services in Application Insights, and finish by finding the root cause with KQL: a backend
 timeout.
 
+![What you build in this section: two container apps send their logs and OpenTelemetry traces to a Log Analytics workspace and Application Insights, and KQL queries find the root cause of an HTTP 500](images/what-you-build.png)
+
 ## Starting state
 
 This section starts from the two apps (in this folder), a place to run them and the Azure Monitor resources they report to.

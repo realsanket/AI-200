@@ -2,6 +2,8 @@
 
 Keep secrets out of code with Azure Key Vault, and change how an application behaves without redeploying it with Azure App Configuration.
 
+![The web app reads the secret from Azure Key Vault and its settings and flags from Azure App Configuration, which only points to the secret](images/what-you-build.png)
+
 Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
 
 | Section | Example | Resource group |

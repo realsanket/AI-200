@@ -2,6 +2,8 @@
 
 How PostgreSQL stores and searches the knowledge an AI application retrieves. The example is **knowledge retrieval for a RAG application**: support documents with structured metadata (category, language) and a `jsonb` column, then pgvector for search by meaning, metadata filters, a look at query plans, and connection pooling with PgBouncer. A small model call at the end turns the retrieved documents into an answer; the retrieval is the point.
 
+![What you build in this section: a PostgreSQL server with a documents table and its indexes, loaded from a JSON file and filled with embeddings from Azure OpenAI](images/what-you-build.png)
+
 Sample data, in [data/documents.json](data/documents.json):
 
 | id | title | category | language |

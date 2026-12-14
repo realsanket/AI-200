@@ -2,6 +2,8 @@
 
 One small story runs through the module: a user submits a document for summarization, the backend accepts the job, processes it in the background, and announces when it is done. No real summarization model is needed: the services are the point. Each section still has its own resources.
 
+![A document job goes from an Azure Function to a Service Bus queue to a worker scaled by KEDA, and an Event Grid event announces that it is done](images/what-you-build.png)
+
 Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
 
 | Section | Example | Resource group |

@@ -2,6 +2,8 @@
 
 Run, update and scale containers: Azure Container Apps first, then Azure Kubernetes Service.
 
+![The version page is pulled from a registry into Azure Container Apps in one resource group, and into Azure Kubernetes Service in the other](images/what-you-build.png)
+
 Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
 
 | Section | Example | Resource group |

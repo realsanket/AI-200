@@ -7,6 +7,8 @@ with a Key Vault reference in its settings. A fourth app shows the other trigger
 timer), and the `deploy/` folder shows how a team deploys the app from a pipeline instead of a laptop. No real summarization
 model: the triggers, bindings and settings are the point.
 
+![What you build in this section: function apps with an HTTP trigger, an output binding and a Service Bus trigger, and one app deployed to Azure with a Key Vault reference](images/what-you-build.png)
+
 A job looks like this:
 
 ```json
