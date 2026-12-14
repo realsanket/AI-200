@@ -14,10 +14,11 @@ This section starts from an app that is ready to deploy. `setup.sh` makes everyt
 taught in its own section:
 
 - a resource group, a Service Bus namespace and a queue, `document-jobs` (Azure Service Bus),
+- a storage account with a queue, also called `document-jobs`, for the second half of the lecture (Azure Storage queues),
 - a container registry that holds the worker image, built in the cloud with `az acr build` (Azure Container Registry),
 - a Container Apps environment (Azure Container Apps),
-- a user-assigned managed identity that can pull the image from the registry and receive jobs from the queue (managed
-  identities), and your own sender role on the queue so you can fill it.
+- a user-assigned managed identity that can pull the image from the registry and receive jobs from both queues (managed
+  identities), and your own sender roles on both queues so you can fill them.
 
 The app itself, with its scale rule, is what you create in the lecture.
 
@@ -33,7 +34,7 @@ It takes a few minutes. It prints what it made and writes the values the next st
 arguments, `[resource-group] [location]`, which default to `rg-demo-ai200-m5-keda` and `eastus2`. Role assignments take a few
 minutes to take effect.
 
-Set up Python for `send-jobs.py`:
+Set up Python for `send-jobs.py` and `send-jobs-storage.py`:
 
 ```bash
 python -m venv .venv
@@ -45,14 +46,15 @@ pip install -r requirements.txt
 
 | Lecture | Files |
 |---|---|
-| Scale a container app on queue length with KEDA | the README section below, [worker/](worker/), [send-jobs.py](send-jobs.py) |
+| Scale a container app on queue length with KEDA | the README section below, [setup.sh](setup.sh), [worker/](worker/), [send-jobs.py](send-jobs.py), [send-jobs-storage.py](send-jobs-storage.py) |
 
 ## Labs
 
 ### Scale a container app on queue length with KEDA
 
 The worker is in [worker/worker.py](worker/worker.py). It receives one job at a time from the queue in peek-lock mode,
-sleeps, completes the job, and prints the name of the replica it runs in. Container Apps puts that name in the
+sleeps, completes the job, and prints the name of the replica it runs in. (It can also read an Azure Storage queue: that is
+the second half of this lecture.) Container Apps puts that name in the
 `CONTAINER_APP_REPLICA_NAME` environment variable. It signs in with `DefaultAzureCredential`: in Azure that is the managed
 identity, and because the identity is user-assigned the app must say which one, with the `AZURE_CLIENT_ID` environment
 variable. The worker has no web address; the scale rule is the only thing that starts it.
@@ -100,6 +102,20 @@ What each part does:
 
 The app has no ingress. Without a scale rule or a minimum of one replica it would scale to zero and never start again. The
 scale rule is what wakes it.
+
+#### The three parts of a scale rule
+
+Every scale rule has three parts, and the command above shows all three:
+
+| Part | In the command | What it says |
+|---|---|---|
+| The scaler type | `--scale-rule-type azure-servicebus` | Which KEDA scaler reads the queue. |
+| The metadata | `--scale-rule-metadata "queueName=..." "namespace=..." "messageCount=10"` | What to read: the queue, where it is, and the threshold, the number of waiting messages one replica should be responsible for. |
+| The authentication | `--scale-rule-identity $IDENTITY_ID` | How the scaler signs in: here with the managed identity, with no connection string stored in the app. |
+
+What the rule scales is the container app's replicas. The rule does not start or stop the worker's code: it asks the platform
+for more or fewer replicas of the app, between the minimum and the maximum. The minimum defaults to 0 and the maximum to 10
+replicas. This lab sets the maximum to 5. Setting it is how you cap the cost of a flood of jobs.
 
 #### Watch it scale
 
@@ -164,11 +180,86 @@ behavior:
 The maximum is the only thing between a flood of jobs and a bill: replicas are charged while they run. If you change the rule
 later, `az containerapp update` takes the same `--scale-rule-*` flags, and a rule you add this way replaces the existing one.
 
+#### Same idea, with a Storage queue
+
+A KEDA scaler exists for many kinds of queue. For an Azure Storage queue the type is `azure-queue`, and the metadata uses
+other names for the same ideas. `setup.sh` made a storage account with a queue, `document-jobs`, and gave the identity the
+Storage Queue Data Contributor role on the account. That role covers everything the lab does: it reads the queue's length,
+receives and deletes messages, and creates the queue. The worker reads that queue when `QUEUE_BACKEND=storage`.
+
+| | Service Bus rule | Storage queue rule |
+|---|---|---|
+| Scaler type | `azure-servicebus` | `azure-queue` |
+| The queue | `queueName` | `queueName` |
+| Where it is | `namespace` (the namespace's short name) | `accountName` (the storage account's name) |
+| The threshold | `messageCount` | `queueLength` |
+| Authentication | `--scale-rule-identity` | `--scale-rule-identity` |
+
+Only two names change besides the type. The threshold is `messageCount` for Service Bus and `queueLength` for a Storage
+queue: using `queueLength` in a Service Bus rule is a mistake. Create a second app that reads the Storage queue:
+
+```bash
+az containerapp create \
+  --name document-worker-storage \
+  --resource-group $RESOURCE_GROUP \
+  --environment $ENVIRONMENT \
+  --image $REGISTRY.azurecr.io/document-worker:1.0 \
+  --user-assigned $IDENTITY_ID \
+  --registry-server $REGISTRY.azurecr.io \
+  --registry-identity $IDENTITY_ID \
+  --env-vars AZURE_CLIENT_ID=$IDENTITY_CLIENT_ID \
+             QUEUE_BACKEND=storage \
+             STORAGE_ACCOUNT=$STORAGE_ACCOUNT \
+             QUEUE_NAME=$QUEUE_NAME \
+             PROCESSING_SECONDS=10 \
+  --min-replicas 0 \
+  --max-replicas 5 \
+  --scale-rule-name storage-queue-length \
+  --scale-rule-type azure-queue \
+  --scale-rule-metadata "accountName=$STORAGE_ACCOUNT" "queueName=$QUEUE_NAME" "queueLength=10" \
+  --scale-rule-identity $IDENTITY_ID
+```
+
+It is the same image and the same identity. The environment variables tell the worker which queue to read, and the scale
+rule tells KEDA which queue to watch: the two must name the same queue. Fill the Storage queue and watch the second app,
+the same way as before:
+
+```bash
+python send-jobs-storage.py
+while true; do date +%T; az containerapp replica list --name document-worker-storage --resource-group $RESOURCE_GROUP --query "[].name" --output tsv; sleep 15; done
+```
+
+The replicas of `document-worker-storage` appear and drop back to zero, as the Service Bus app's did. The Service Bus app
+does not react: its rule watches a different queue.
+
+#### Always one replica
+
+With the minimum at 0, the first job after a quiet period waits for KEDA to poll the queue and for a replica to start.
+Setting the minimum to 1 keeps one replica running all the time, so a job that arrives is picked up at once. Try it on the
+Service Bus app, with the queue empty:
+
+```bash
+az containerapp update --name document-worker --resource-group $RESOURCE_GROUP --min-replicas 1
+az containerapp replica list --name document-worker --resource-group $RESOURCE_GROUP --query "[].name" --output tsv
+```
+
+The list shows one replica although nothing is waiting in the queue. Send one job with `python send-jobs.py 1` and read the
+log: the replica that was already running takes it. The price is that a replica is charged while it runs, so a minimum of 1
+costs money all day, where a minimum of 0 costs money only while there is work. Put it back to 0 when you are done:
+
+```bash
+az containerapp update --name document-worker --resource-group $RESOURCE_GROUP --min-replicas 0
+```
+
+The choice is cost against a cold start: a minimum of 0 costs nothing while the queue is empty and the first job waits; a
+minimum of 1 costs a running replica and the first job does not wait. A scale rule with a minimum of 1 still adds replicas
+when the queue grows.
+
 ## Clean up
 
 ```bash
 az group delete --name rg-demo-ai200-m5-keda --yes --no-wait
 ```
 
-The Service Bus namespace and the container registry cost money while they exist, even when the queue is empty and the app is
-at zero replicas. Replicas are charged while they run. Delete the group when you are done.
+The Service Bus namespace, the storage account and the container registry cost money while they exist, even when the queues are
+empty and the apps are at zero replicas. Replicas are charged while they run. Delete the group when you are done.

@@ -1,3 +1,4 @@
 azure-identity==1.27.1
 azure-servicebus==7.15.0
+azure-storage-queue==12.18.2
 python-dotenv==1.2.4
