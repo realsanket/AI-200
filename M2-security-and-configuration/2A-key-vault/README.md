@@ -4,6 +4,8 @@ An application needs secrets: here, the API key of an AI service. This section k
 settings: it lives in Azure Key Vault, and the application reads it with its own identity. The key in this section is an obviously
 fake one (`fake-ai-api-key-0001`), so nothing here needs a real AI deployment.
 
+![What you build in this section: a key vault with one secret, read by your scripts and by a web app with its own managed identity, by an SDK call or a Key Vault reference](images/what-you-build.png)
+
 ## Starting state
 
 This section starts from a web app that already runs. `setup.sh` makes it, because App Service is taught in its own section:
