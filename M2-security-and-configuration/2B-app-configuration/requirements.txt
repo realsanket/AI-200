@@ -1,3 +1,4 @@
+azure-appconfiguration==1.10.1
 azure-appconfiguration-provider==2.5.1
 azure-identity==1.27.1
 featuremanagement==2.3.0
