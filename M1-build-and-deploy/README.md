@@ -2,6 +2,8 @@
 
 Put a small Python web app in a container, store its image in Azure Container Registry, build it in the cloud, and run it on Azure App Service.
 
+![The version page goes from your computer, to Azure Container Registry, to Azure App Service](images/what-you-build.png)
+
 Every section stands on its own: start at any of them. Each one's README has its lectures, its commands and its clean-up.
 
 | Section | Example | Resource group |
