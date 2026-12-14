@@ -29,7 +29,7 @@
     "role": "user",
     "message": "Can I download last month's invoice?",
     "status": "new",
-    "createdAt": "2026-03-02T10:15:00Z"
+    "createdAt": "2026-03-03T10:15:00Z"
   },
   {
     "id": "message-005",
@@ -37,7 +37,7 @@
     "role": "assistant",
     "message": "Yes. Open Billing and select Invoices.",
     "status": "sent",
-    "createdAt": "2026-03-02T10:15:04Z"
+    "createdAt": "2026-03-03T10:15:04Z"
   },
   {
     "id": "message-006",
@@ -45,7 +45,7 @@
     "role": "user",
     "message": "How do I cancel my subscription?",
     "status": "new",
-    "createdAt": "2026-03-02T11:30:00Z"
+    "createdAt": "2026-03-04T11:30:00Z"
   },
   {
     "id": "message-007",
@@ -53,7 +53,7 @@
     "role": "assistant",
     "message": "Open Billing, select Subscription, then Cancel plan.",
     "status": "sent",
-    "createdAt": "2026-03-02T11:30:06Z"
+    "createdAt": "2026-03-04T11:30:06Z"
   },
   {
     "id": "message-008",
@@ -61,6 +61,6 @@
     "role": "user",
     "message": "Will I lose my data if I cancel?",
     "status": "new",
-    "createdAt": "2026-03-02T11:31:20Z"
+    "createdAt": "2026-03-04T11:31:20Z"
   }
 ]

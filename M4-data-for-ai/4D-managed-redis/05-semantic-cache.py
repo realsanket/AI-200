@@ -29,6 +29,7 @@ try:
     r.ft(INDEX).dropindex(delete_documents=True)  # an empty cache for each run
 except redis.ResponseError:
     pass
+# FLAT is exact and fine for a handful of questions. A cache that holds many answers uses HNSW instead (see 04-vector-index.py).
 r.ft(INDEX).create_index(
     [VectorField("embedding", "FLAT", {"TYPE": "FLOAT32", "DIM": len(embed(QUESTIONS[0]["question"])), "DISTANCE_METRIC": "COSINE"})],
     definition=IndexDefinition(prefix=[PREFIX], index_type=IndexType.HASH),
@@ -51,7 +52,7 @@ def ask(question):
         answer = ask_model(question)
         key = PREFIX + hashlib.sha256(question.encode()).hexdigest()[:16]
         r.hset(key, mapping={"question": question, "answer": answer, "embedding": vector})
-        r.expire(key, TTL_SECONDS)  # the entry disappears from Redis, and from the index, after the TTL
+        r.expire(key, TTL_SECONDS)  # absolute: a later hit does not renew it. The entry disappears from Redis, and from the index, after the TTL
         distance = f"nearest stored question at distance {float(nearest[0].distance):.3f}" if nearest else "no stored question"
         outcome = f"MISS ({distance}; asked the model, stored the answer)"
     print(f"{question}\n  {outcome}\n  {time.perf_counter() - start:.2f} s: {answer}\n")

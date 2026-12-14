@@ -1,4 +1,5 @@
--- Vector indexes in pgvector: a concept to read. 07-explain.py builds the HNSW one for real.
+-- Vector indexes in pgvector: a concept to read. 06-rag.py builds the HNSW one for real, after the documents and their
+-- embeddings are loaded, and 07-explain.py drops it and builds it again to compare query plans.
 -- IVFFlat learns its lists from the rows already in the table, so it suits a table that holds many rows;
 -- the 15 sample documents are too few, which is why only the HNSW index is built in the labs.
 -- With no index, a nearest-neighbor query is an exact search: every row is compared, recall is perfect.

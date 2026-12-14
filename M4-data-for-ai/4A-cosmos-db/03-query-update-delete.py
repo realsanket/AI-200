@@ -1,7 +1,8 @@
 """Query, update and delete conversation records.
 
-Shows:  a parameterized query inside one partition and across partitions, replace_item guarded by the _etag,
-        patch_item (change one property), and delete_item.
+Shows:  a parameterized query inside one partition and across partitions, a range on the partition key (it needs every
+        partition), messages per two-day window with DateTimeBin, replace_item guarded by the _etag, patch_item
+        (change one property), and delete_item.
 Needs:  the records from 02-create-read.py, `az login`, the data role, and a .env file.
 Run:    python 03-query-update-delete.py
 """
@@ -13,10 +14,9 @@ from azure.identity import DefaultAzureCredential
 from dotenv import load_dotenv
 
 load_dotenv()
-client = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=DefaultAzureCredential())
-container = client.get_database_client(os.environ["COSMOS_DATABASE"]).get_container_client(
-    os.environ["COSMOS_CONTAINER"]
-)
+client = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=DefaultAzureCredential())  # CosmosClient: the account
+database = client.get_database_client(os.environ["COSMOS_DATABASE"])  # DatabaseProxy: found by name
+container = database.get_container_client(os.environ["COSMOS_CONTAINER"])  # ContainerProxy: items and queries
 
 # Query: values go in parameters, never into the query text. Naming the partition keeps it to one partition.
 print("-- one conversation")
@@ -34,6 +34,34 @@ for item in container.query_items(
     enable_cross_partition_query=True,
 ):
     print(item["id"], item["conversationId"], sep=" | ")
+
+
+def request_charge():
+    # The SDK keeps the headers of the last response it received (the last page, if a query had several).
+    return float(container.client_connection.last_response_headers["x-ms-request-charge"])
+
+
+# A range on the partition key is not one partition: each value is its own logical partition.
+print("-- > on the partition key, scoped to one partition: nothing, one partition cannot answer a range")
+rows = list(container.query_items(
+    query="SELECT c.id FROM c WHERE c.conversationId > @c", parameters=[{"name": "@c", "value": "chat-101"}],
+    partition_key="chat-101"))
+print(len(rows), "items,", f"{request_charge():.2f}", "RU")
+
+print("-- > on the partition key, across partitions")
+rows = list(container.query_items(
+    query="SELECT c.id FROM c WHERE c.conversationId > @c", parameters=[{"name": "@c", "value": "chat-101"}],
+    enable_cross_partition_query=True))
+print(len(rows), "items,", f"{request_charge():.2f}", "RU")
+
+# DateTimeBin makes windows: the same expression in SELECT and in GROUP BY. DateTimePart only extracts a part.
+print("-- messages per two-day window")
+for row in container.query_items(
+    query="SELECT COUNT(c.createdAt) AS messages, DateTimeBin(c.createdAt, 'day', 2) AS twoDayWindow "
+          "FROM c GROUP BY DateTimeBin(c.createdAt, 'day', 2)",
+    enable_cross_partition_query=True,
+):
+    print(row["twoDayWindow"], row["messages"])
 
 # Replace: send the whole item back. The _etag makes it fail if someone else changed the item since you read it.
 item = container.read_item("message-001", partition_key="chat-101")
