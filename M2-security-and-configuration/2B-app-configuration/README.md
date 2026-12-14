@@ -5,6 +5,8 @@ change without rebuilding or redeploying it. This section moves those choices ou
 settings, labels for each environment, a Key Vault reference for the one secret, and feature flags that switch a running
 application, for everyone or for a group of users.
 
+![What you build in this section: an App Configuration store with key-values, feature flags and a Key Vault reference, read by your scripts and by a web app with its managed identity](images/what-you-build.png)
+
 The code, the configuration and the secrets stay three separate things: code lives in the app, ordinary settings and flags live in
 App Configuration, and secrets stay in Key Vault, which App Configuration only points to.
 
