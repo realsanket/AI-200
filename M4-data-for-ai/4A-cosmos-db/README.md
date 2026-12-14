@@ -18,6 +18,8 @@ looks like this:
 The partition key is `/conversationId`. `createdAt` is there so the indexing lab has something to sort by, and the eight sample
 records are spread over three days (2 to 4 March) so the grouping query has more than one window to show.
 
+![What you build in this section: a Cosmos DB account with the conversations container, made with the Azure CLI and used by Python scripts signed in with Microsoft Entra](images/what-you-build.png)
+
 ## Starting state
 
 Nothing exists yet. The account, the database and the container are what the first labs teach, so there is no `setup.sh`.
