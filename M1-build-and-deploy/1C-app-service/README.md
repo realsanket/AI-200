@@ -90,7 +90,7 @@ curl "https://$HOST/health"
 
 After a minute the page answers: `Version 1.0`, the welcome message `Welcome`, and `Answered by` with the instance's name. `/health` returns `{"status":"ok"}`. The image was built in Azure, so it is `linux/amd64` whatever computer you use. A plan costs money for every hour it exists, even when the app is stopped.
 
-`WEBSITES_PORT` is an **app setting**, the first of several you set in this section: App Service hands every app setting to the container as an environment variable, which is how the last part of this section configures the app.
+`WEBSITES_PORT` is an **app setting**, the first of several you set in this section. App Service hands app settings to the container as environment variables, which is how the last part of this section configures the app. `WEBSITES_PORT` is the exception: App Service reads it itself, to know which port to send requests to, and does not pass it into the container.
 
 ### Pull a private container image using managed identity
 
