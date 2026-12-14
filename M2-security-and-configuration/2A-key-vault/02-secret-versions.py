@@ -1,7 +1,8 @@
-"""List every version of a secret, and show which one get_secret() returns.
+"""List every version of a secret, and show which one get_secret() returns with and without a version.
 
 Key Vault never overwrites a secret: setting the same name again adds a version. Listing versions shows their ids and
-dates, never their values.
+dates, never their values. Asking for a secret by name alone returns the newest version; asking for a version returns
+that version for as long as it exists, however many newer ones are added.
 Needs: KEY_VAULT_NAME and SECRET_NAME in .env, a role that reads secrets on the vault, and `az login`.
 Run: python 02-secret-versions.py
 """
@@ -27,3 +28,9 @@ for v in versions:
 
 latest = client.get_secret(secret_name)
 print(f"get_secret('{secret_name}') without a version returned: {latest.properties.version}")
+
+# A read that names a version is pinned: it never follows a rotation.
+oldest = versions[-1]
+pinned = client.get_secret(secret_name, version=oldest.version)
+print(f"get_secret('{secret_name}', version='{oldest.version}') ends in ...{pinned.value[-4:]}")
+print(f"get_secret('{secret_name}') ends in ...{latest.value[-4:]}")
