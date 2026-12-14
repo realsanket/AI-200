@@ -1,0 +1,13 @@
+# A batch run: a Job starts a container that runs and ends. Replace <REGISTRY> with your registry's name first.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: version-page-batch
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: batch
+          image: <REGISTRY>.azurecr.io/version-page:1.0
+          command: ["python", "-c", "print('batch run finished')"]

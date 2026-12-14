@@ -1,0 +1,12 @@
+# The same pods, reachable only from inside the cluster: ClusterIP has no public address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: version-page-internal
+spec:
+  type: ClusterIP
+  selector:
+    app: version-page
+  ports:
+    - port: 80
+      targetPort: 8000
