@@ -5,6 +5,8 @@ when it is empty, no worker is needed at all. This section runs the document-pro
 and scales it on the length of the queue, using a KEDA scale rule: a target of 10 messages per replica, a minimum of 0
 replicas and a maximum of 5.
 
+![What you build in this section: a container app that scales from 0 to 5 replicas on the length of a Service Bus queue, and a second app that does the same on a Storage queue](images/what-you-build.png)
+
 The worker does no real work. It receives a job, sleeps for a few seconds to pretend, completes the job, and prints which
 replica handled it. The point is the scaling.
 
