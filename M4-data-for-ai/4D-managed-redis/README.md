@@ -2,6 +2,8 @@
 
 How Redis makes an AI application faster. The example is **faster AI answers with a semantic cache**: Redis as a cache in front of a slow call, as a vector database that finds items by meaning, and finally as a cache that reuses an answer when a new question means almost the same as one it has already answered.
 
+![What you build in this section: an Azure Managed Redis cache with a cache-aside key, vector-indexed hashes and a semantic cache, with embeddings from Azure OpenAI](images/what-you-build.png)
+
 This is **Azure Managed Redis**, not Azure Cache for Redis: it listens on port 10000 (Azure Cache for Redis uses 6380) and is managed with `az redisenterprise`. The Redis commands and the Python code are the same for both; what differs is how you create and size the cache, the port, and the module list.
 
 ## Starting state
