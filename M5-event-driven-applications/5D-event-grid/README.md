@@ -5,6 +5,8 @@ notification, another archives the result. This section uses Azure Event Grid to
 `Document.Failed` events to whoever listens, without the processor knowing who that is. You publish events to a custom topic
 from Python, deliver them to a function, filter which ones arrive, and watch what happens when the function fails.
 
+![What you build in this section: events published to a custom topic and a storage system topic, delivered to a function, with undelivered events dead-lettered to a blob container](images/what-you-build.png)
+
 An event in this section describes a finished job. Its subject says which document it is about, and its data holds the job:
 
 ```json
