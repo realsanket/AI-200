@@ -5,6 +5,8 @@ an event when the work is done. This section builds that queue with Azure Servic
 settle them, deal with the jobs that fail, and publish events to a topic that routes them to different subscribers. There is
 no summarization model. The infrastructure is the point, and each script shows one Service Bus behavior.
 
+![What you build in this section: Python scripts send jobs to a Service Bus queue with its dead-letter queue, and publish events to a topic with four subscriptions](images/what-you-build.png)
+
 A job is a small JSON message:
 
 ```json
