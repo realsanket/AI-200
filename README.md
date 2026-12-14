@@ -7,6 +7,8 @@ Not affiliated with or endorsed by Microsoft.
 
 **New here?** Start with [M0-start-here](M0-start-here/): what you need, how a section works, and how to keep costs low.
 
+![AI-200 in one picture: six modules, from containers and Azure App Service to secrets, data services, events and monitoring, each with the sections it builds](M0-start-here/images/ai-200-in-one-picture.png)
+
 ## The course
 
 | Module | Sections |
