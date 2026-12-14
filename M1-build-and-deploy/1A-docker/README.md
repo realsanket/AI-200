@@ -2,6 +2,8 @@
 
 A small Python web app, the **version page**, runs on your machine, then inside a container built from a Dockerfile. Everything is local: no Azure account, no Azure resources, nothing to clean up in the cloud.
 
+![What you build in this section: the version page built into an image and run as two containers on your computer](images/what-you-build.png)
+
 The page shows what each step changes:
 
 | On the page | Where it comes from |

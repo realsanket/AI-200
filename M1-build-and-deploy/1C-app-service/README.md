@@ -2,6 +2,8 @@
 
 You host a container on Azure App Service: a plan and a web app that run a private image from your registry, pull it with the app's own managed identity instead of a password, and are configured with app settings, a health check and a live log stream. The example is a hosted Python API, the **version page** with three endpoints:
 
+![What you build in this section: an App Service web app that pulls the version page from your registry with its managed identity](images/what-you-build.png)
+
 | Endpoint | Answers |
 |---|---|
 | `/` | the version and the welcome message (`APP_MESSAGE`), and which instance answered |
