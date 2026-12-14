@@ -1,6 +1,7 @@
 """Insert, read, update and delete rows in the documents table.
 
-Shows: parameterized SQL (%s), a jsonb containment query, and RETURNING.
+Shows: parameterized SQL (%s), what an f-string does with the same input, a jsonb containment query, a filter on a
+       typed date column, and RETURNING.
 Needs: the table from 02-create-schema.py.
 Run:   python 03-crud.py
 """
@@ -30,6 +31,20 @@ with connect() as conn:
     print("Documents tagged invoice:")
     for doc_id, title in conn.execute("SELECT id, title FROM documents WHERE metadata @> %s ORDER BY id", (Jsonb({"tags": ["invoice"]}),)):
         print(f"  {doc_id}  {title}")
+
+    # The same user input, two ways. The f-string puts the text into the SQL, so the quote ends the string and
+    # OR '1'='1' becomes part of the query. With %s the SQL text never changes: the driver sends the value separately.
+    user_input = "Password reset' OR '1'='1"
+    unsafe = conn.execute(f"SELECT count(*) FROM documents WHERE title = '{user_input}'").fetchone()[0]  # never do this
+    safe = conn.execute("SELECT count(*) FROM documents WHERE title = %s", (user_input,)).fetchone()[0]
+    print(f"f-string: {unsafe} rows | parameterized: {safe} rows")
+    # The values go in as a tuple. A tuple of one value needs the comma after it: (doc_id,) is a tuple, (doc_id) is not.
+    title = conn.execute("SELECT title FROM documents WHERE id = %s", (1,)).fetchone()[0]
+    print("Document 1 by parameter:", title)
+
+    # created_at is a timestamptz, so a date range is a real comparison, and the date index can serve it.
+    recent = conn.execute("SELECT count(*) FROM documents WHERE created_at >= now() - interval '1 day'").fetchone()[0]
+    print("Documents created in the last day:", recent)
 
     # Update and delete, on a temporary row so the sample data stays as it was.
     conn.execute("INSERT INTO documents (id, title, category, content) VALUES (%s, %s, %s, %s)", (100, "Draft", "Account", "Work in progress."))

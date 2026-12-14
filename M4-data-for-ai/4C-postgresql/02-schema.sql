@@ -9,9 +9,4 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at  timestamptz NOT NULL DEFAULT now()   -- timestamptz stores UTC
 );
 
--- B-tree (the default index type): for the columns every query filters by.
--- Column order matters: the index helps most when a query filters on the leftmost column.
-CREATE INDEX IF NOT EXISTS documents_category_language_idx ON documents (category, language);
-
--- GIN: for questions about what is inside the jsonb column, such as metadata @> '{"tags": ["invoice"]}'.
-CREATE INDEX IF NOT EXISTS documents_metadata_idx ON documents USING gin (metadata);
+-- Secondary indexes are built after the bulk load: see 02-indexes.sql
