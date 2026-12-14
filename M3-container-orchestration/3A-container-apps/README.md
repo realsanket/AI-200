@@ -7,6 +7,8 @@ back), keep one client on one replica with session affinity, run a scheduled job
 broken. You watch every step on the page itself: it shows the version, the image tag, the message, whether a secret arrived, and
 which replica answered.
 
+![What you build in this section: the version page as a container app, pulled from your registry with a managed identity, split between an old and a new revision, scaled on HTTP traffic, with a scheduled job beside it](images/what-you-build.png)
+
 ## Starting state
 
 This section starts from a registry that already holds the image, because Azure Container Registry and managed identities are
