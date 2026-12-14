@@ -15,4 +15,5 @@ ARG APP_VERSION=1.0
 ENV IMAGE_TAG=$IMAGE_TAG APP_VERSION=$APP_VERSION
 
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "app:app"]
+# --access-logfile - writes one line per request to the console, which the log stream shows.
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--access-logfile", "-", "app:app"]

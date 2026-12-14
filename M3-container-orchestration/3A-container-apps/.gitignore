@@ -1,2 +1,4 @@
 # The app.yaml with your registry and identity filled in (see the README)
 app.rendered.yaml
+# The cookie jar of the session affinity lab (see the README)
+cookies.txt
