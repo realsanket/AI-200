@@ -19,6 +19,7 @@ job = {"jobId": "job-101", "documentId": "doc-001", "operation": "summarize"}
 message = ServiceBusMessage(
     json.dumps(job),
     content_type="application/json",
+    # message_id is what duplicate detection reads (lab "Three more queues"), and what a reply's correlation_id points back to
     message_id=job["jobId"],
     correlation_id=job["documentId"],
     application_properties={"operation": job["operation"]},

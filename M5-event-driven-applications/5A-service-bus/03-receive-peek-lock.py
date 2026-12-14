@@ -10,13 +10,18 @@ import json
 import os
 
 from azure.identity import DefaultAzureCredential
-from azure.servicebus import ServiceBusClient
+from azure.servicebus import ServiceBusClient, ServiceBusReceiveMode
 from dotenv import load_dotenv
 
 load_dotenv()
 
+# The order in Python: a client, a receiver for the queue, then a loop that receives and settles.
+# In .NET and JavaScript the same job is four steps: create the client, create a processor for the queue
+# (.NET: CreateProcessor), register the message handler and the error handler (ProcessMessageAsync, ProcessErrorAsync),
+# then start processing (StartProcessingAsync). A client on its own never consumes a message.
+# The old SubscriptionClient package is the legacy way to do this; new code uses the client and the processor.
 with ServiceBusClient(os.environ["SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"], DefaultAzureCredential()) as client:
-    with client.get_queue_receiver(os.environ["QUEUE_NAME"]) as receiver:
+    with client.get_queue_receiver(os.environ["QUEUE_NAME"], receive_mode=ServiceBusReceiveMode.PEEK_LOCK) as receiver:
         messages = receiver.receive_messages(max_message_count=1, max_wait_time=5)
         if not messages:
             raise SystemExit("The queue is empty. Run 01-send-job.py or 02-send-batch.py first.")
