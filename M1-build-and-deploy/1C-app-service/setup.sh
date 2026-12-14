@@ -16,14 +16,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # Builds an image in the registry with ACR Tasks. Task runs are paused on Azure free credits: there, the image is built
 # with Docker on this machine and pushed instead.    build <name:tag> <folder> [--build-arg NAME=VALUE ...]
+# The Docker fallback names the image with $LOGIN_SERVER, which is set below, before the first call. The registry is
+# made with --dnl-scope TenantReuse, so its login server has a hash: it is not "$REGISTRY.azurecr.io".
 build() {
   local image=$1 folder=$2
   shift 2
   if ! az acr build --registry "$REGISTRY" --image "$image" "$@" "$folder"; then
     echo "ACR Tasks did not run: building $image with Docker on this machine instead."
     az acr login --name "$REGISTRY"
-    docker build --platform linux/amd64 --tag "$REGISTRY.azurecr.io/$image" "$@" "$folder"
-    docker push "$REGISTRY.azurecr.io/$image"
+    docker build --platform linux/amd64 --tag "$LOGIN_SERVER/$image" "$@" "$folder"
+    docker push "$LOGIN_SERVER/$image"
   fi
 }
 
