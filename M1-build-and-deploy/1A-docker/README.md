@@ -91,7 +91,9 @@ APP_MESSAGE="Hello from my machine" APP_SECRET=demo-value flask --app app run --
 
 Reload the page: the message appears and `Secret set` says `yes`. The value of `APP_SECRET` is never printed. `Answered by` is your computer's host name.
 
-Flask prints a warning that this is a development server. That is why the Dockerfile starts the app with `gunicorn`, a production server, instead. Stop the server with Ctrl+C and leave the virtual environment with `deactivate`.
+Flask prints a warning that this is a development server. That is why the Dockerfile starts the app with `gunicorn`, a production server, instead. Stop the server with Ctrl+C and leave the virtual environment with `deactivate`. The `.venv` folder stays; `deactivate` only changes the terminal you are in.
+
+On native Windows (PowerShell, without WSL) the same steps read: `py -3 -m venv .venv`, then `.venv\Scripts\Activate.ps1`, then `pip install -r requirements.txt` and `flask --app app run --port 8000`. Set the two variables first with `$env:APP_MESSAGE="Hello from my machine"` and `$env:APP_SECRET="demo-value"`, and call `curl.exe` instead of `curl`, because `curl` in Windows PowerShell is a different command.
 
 ### Write a Dockerfile, build and run the container
 
@@ -107,7 +109,7 @@ Read the `Dockerfile` top to bottom: it is a recipe for an image. Five instructi
 
 `RUN` is build time and `CMD` is start time. Keep those two apart: a `RUN` result is stored in the image once, and a `CMD` runs again every time a container starts.
 
-In this Dockerfile, `COPY requirements.txt` and `RUN pip install` come before `COPY app.py`: Docker keeps each instruction's result as a layer and reuses a layer until something above it changes, so editing `app.py` does not reinstall the packages. After `app.py` comes a small setup step, `COPY setup_script.py .` and `RUN python setup_script.py`: the script checks that the packages installed and prints the versions this build uses. If it failed, the build would fail. `ARG IMAGE_TAG` and `ENV IMAGE_TAG` carry the tag into the page. `EXPOSE 8000` is a note that the app listens on port 8000; it does not open the port. `CMD` starts gunicorn.
+In this Dockerfile, `COPY requirements.txt` and `RUN pip install` come before `COPY app.py`: Docker keeps the result of each step that changes the image's files as a layer and reuses that layer until something above it changes, so editing `app.py` does not reinstall the packages. After `app.py` comes a small setup step, `COPY setup_script.py .` and `RUN python setup_script.py`: the script checks that the packages installed and prints the versions this build uses. If it failed, the build would fail. `ARG IMAGE_TAG` and `ENV IMAGE_TAG` carry the tag into the page. `EXPOSE 8000` is a note that the app listens on port 8000; it does not open the port. `CMD` starts gunicorn.
 
 `COPY . .` is the one-line form of copying: it copies the whole build context (this folder, minus what `.dockerignore` lists) into `WORKDIR`. This Dockerfile copies files by name instead, only to keep the package layer cached.
 
@@ -142,7 +144,7 @@ Run it. `--publish 8000:8000` forwards port 8000 of your computer to port 8000 o
 docker run --rm --publish 8000:8000 --env APP_MESSAGE="Hello from Docker" --env APP_SECRET=demo-value version-page:1.0
 ```
 
-Open <http://localhost:8000>: `Image tag: 1.0`, your message, `Secret set: yes`, and `Answered by` is now the container's ID, not your computer's name. The terminal shows gunicorn starting, and no `setup_script:` line: that ran once, while the image was built. Only `CMD` runs when a container starts. Stop it with Ctrl+C.
+Open <http://localhost:8000>: `Image tag: 1.0`, your message, `Secret set: yes`, and `Answered by` is now the container's ID, not your computer's name. The terminal shows gunicorn starting, and no `setup_script:` line: that ran once, while the image was built. In this Dockerfile, only `CMD` runs when a container starts. Stop it with Ctrl+C.
 
 Run a second container from the same image on another port, in the background, and compare the two:
 
@@ -167,17 +169,17 @@ Every step reports `CACHED`, the package step and the setup step too: no file ch
 
 ### The same five instructions for ASP.NET Core
 
-This is text to read, not something to run here. A Dockerfile for an ASP.NET Core app named ContosoApp, with a setup script `setupScript.ps1`, uses the same five instructions in the same order. The Dockerfile sits in the same folder as `ContosoApp.dll` and `setupScript.ps1`:
+This is text to read, not something to run here. A Dockerfile for an ASP.NET Core app named OrdersApp, with a setup script `setupScript.ps1`, uses the same five instructions in the same order. The Dockerfile sits in the same folder as `OrdersApp.dll` and `setupScript.ps1`:
 
 ```dockerfile
 FROM mcr.microsoft.com/dotnet/aspnet:<tag that matches your app>
-WORKDIR /apps/ContosoApp
+WORKDIR /apps/OrdersApp
 COPY ./ .
 RUN powershell ./setupScript.ps1
-CMD ["dotnet", "ContosoApp.dll"]
+CMD ["dotnet", "OrdersApp.dll"]
 ```
 
-`COPY ./ .` copies the whole build context, the app and the script, into `/apps/ContosoApp`. `RUN` calls the script while the image is built, and `CMD` runs `ContosoApp.dll` when a container starts. Two things to check when you write one. The name `microsoft/aspnetcore:latest` is an old name: .NET images are published as `mcr.microsoft.com/dotnet/aspnet`, and the tag should match the .NET version your app targets. And `RUN powershell ...` only works if the image you pick has that shell, so check that it has the shell your script needs.
+`COPY ./ .` copies the whole build context, the app and the script, into `/apps/OrdersApp`. `RUN` calls the script while the image is built, and `CMD` runs `OrdersApp.dll` when a container starts. Two things to check when you write one. The name `microsoft/aspnetcore:latest` is an old name: .NET images are published as `mcr.microsoft.com/dotnet/aspnet`, and the tag should match the .NET version your app targets. And `RUN powershell ...` only works if the image you pick has that shell, so check that it has the shell your script needs.
 
 ## Clean up
 
