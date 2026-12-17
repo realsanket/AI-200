@@ -108,8 +108,12 @@ asks (an SDK call or a reference).
 - **The ask** is an SDK read by name (`get_secret(name)`), which returns the latest version, or a Key Vault reference in an app
   setting. Both are in the labs below.
 
-A Container App takes the same steps. Only the command that turns its identity on is different
-(`az containerapp identity assign --system-assigned`); the role and the SDK call do not change.
+A Container App can use the same direct SDK pattern. First enable its system-assigned managed identity (`az containerapp identity
+assign --name <app> --resource-group <group> --system-assigned`), then grant that principal `Key Vault Secrets User` on the RBAC-enabled
+vault, wait for the role assignment, and call `SecretClient.get_secret(name)` at runtime with no version. This is the same identity,
+authorization and read sequence demonstrated below with App Service. A fresh SDK lookup can follow a rotated secret without a new
+container image or deployment; an application-side cache needs its own refresh strategy. Container Apps' platform-managed Key Vault
+references have a separate refresh mechanism, which section 3A discusses. See [managed secrets in Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets).
 
 ### Create a key vault and store a secret
 
@@ -384,8 +388,9 @@ curl "https://$HOST"
 <p>AI_API_KEY is configured, ending in ...0001.</p><p>AI_API_KEY_PINNED is configured, ending in ...0001.</p><p>MODEL_VERSION = demo-1</p>
 ```
 
-The SDK page shows the new version at once, because it asks the vault on every call. The `/` page, with `AI_API_KEY` and
-`AI_API_KEY_PINNED`, still shows `...0001` for both: App Service has cached what the references resolved to.
+The SDK page should show the new version because it asks the vault on every call. The versionless `AI_API_KEY` on `/` may still
+show `...0001` until App Service refetches its cached reference; the pinned `AI_API_KEY_PINNED` still selects the original version.
+If the versionless reference has already refreshed, show the actual result rather than recreating the old output.
 
 What each reader did, and why:
 
@@ -393,7 +398,7 @@ What each reader did, and why:
   app keeps the value in memory (as it should, to avoid calling the vault on every request), it sees the new version when it reads
   again. So keep the value for a short time and read again. A cache that lasts as long as the rotation period, 30 days say, can
   hand out a credential that has already been replaced.
-- **An App Service Key Vault reference without a version**: the Learn page "Use Key Vault references as app settings" says the app
+- **An App Service or Functions Key Vault reference without a version**: the Learn page "Use Key Vault references as app settings" says the app
   "begins using the latest version within 24 hours", because App Service caches the value and refetches it every 24 hours. Any
   configuration change to the app restarts it and refetches every referenced secret at once. You can also force it with an
   authenticated POST request to the refresh endpoint that page names:
@@ -423,9 +428,12 @@ database password is three separate jobs: make the new password at the database,
 notice. Key Vault gives you the parts that are its own: versions, an expiry date and a notification. Give the secret an expiry
 date, as above (`--expires`): thirty days before that date Key Vault publishes a `Microsoft.KeyVault.SecretNearExpiry` event to
 Event Grid. A function that listens for it makes the new password, adds the new version to the vault and updates the database.
-The Learn tutorial "Rotation tutorial for resources with one set of authentication credentials stored in Azure Key Vault" builds
-exactly that for a SQL Server password. The application's part is to read by name and read again. Nothing fires during this lab:
-the expiry date is a year away.
+The [rotation tutorial for resources with one set of authentication credentials](https://learn.microsoft.com/en-us/azure/key-vault/secrets/tutorial-rotation)
+builds that workflow for a SQL Server password. It warns that the vault and database can briefly disagree while the workflow updates
+both. A versionless reference alone guarantees neither immediate adoption nor zero downtime. Where the issuing service supports
+overlapping credentials, plan the transition and verify the new credential before retiring the old one; otherwise plan for retries
+and recovery. Prefer managed identity directly against a backing service when supported. The application's part is to read by name
+and read again. Nothing fires during this lab: the expiry date is a year away.
 
 The automatic rotation policy of Key Vault belongs to cryptographic keys, not to a database password stored as a secret. It creates a
 new key version on a schedule (`az keyvault key rotation-policy update`), and it cannot change a password at a database. A
