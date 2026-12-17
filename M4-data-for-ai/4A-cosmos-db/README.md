@@ -273,10 +273,7 @@ refuses that (a 403 with substatus 5300). The account, the database and the cont
 above.
 
 **Always Encrypted, in three lines.** It encrypts chosen properties inside the client, so Cosmos DB never sees them in plain text.
-The order matters: first a customer-managed key (CMK) in Azure Key Vault; then a data encryption key (DEK), which the SDK creates,
-wraps with the CMK and stores in Cosmos DB; then a container created with an encryption policy that names the properties and the
-DEK. The client carries a key resolver to reach the vault. Microsoft Learn shows this for .NET, Java and JavaScript and has no
-Python version, so this course explains it and does not run it. The vault itself is covered in the Key Vault section of the
+The order matters: first a customer-managed key (CMK) in Azure Key Vault; then configure a supported encryption SDK client with a key resolver for the vault; then create a data encryption key (DEK), wrapped with the CMK and stored in Cosmos DB; finally create a container with an encryption policy naming the properties and DEK. This is separate from authentication and TLS. See [Always Encrypted client setup](https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-always-encrypted). We explain the flow conceptually rather than running an unsupported Python SDK example. The vault itself is covered in the Key Vault section of the
 module on security.
 
 ### Create and read conversation records
@@ -291,7 +288,7 @@ az cosmosdb sql trigger create --account-name "$ACCOUNT" --resource-group "$GROU
   --type Pre --operation Create --body @data/triggers/setDefaultStatus.js
 ```
 
-Read the JavaScript line by line. It has four pieces, and the same four pieces answer the exam's version of this trigger:
+Read the JavaScript line by line. It has four pieces, which show how the pre-trigger modifies the incoming item without overwriting an existing property:
 
 1. `getContext().getRequest()` gets the request, which holds the item on its way in; `getBody()` returns that item.
 2. `!("status" in item)` tests whether the property exists at all, so a record that already has a status keeps it.
@@ -524,8 +521,7 @@ allowed to be. Cosmos DB has five levels, from strongest to weakest:
 | Consistent prefix | writes seen in order, with no gaps; the data may be behind |
 | Eventual | nothing about order or time |
 
-Two levels give a lag you can state: Strong (no lag) and bounded staleness (a defined lag). Session and eventual give no bound on
-how far another client is behind. Bounded staleness has minimums for K and T: 10 writes or 5 seconds on a single-region account,
+Two levels give a lag you can state: Strong (no lag) and bounded staleness (a defined lag). Session, consistent prefix and eventual do not specify a configurable upper bound on how far another independent client is behind. Bounded staleness has minimums for K and T: 10 writes or 5 seconds on a single-region account,
 and 100,000 writes or 300 seconds on an account with several regions. That is why it cannot promise "no more than one version
 behind". Choose the weakest level that meets the need, because stronger levels cost more: Strong and bounded staleness reads cost
 about twice the RUs, and Strong adds write latency across regions. An account with several write regions cannot use Strong.
