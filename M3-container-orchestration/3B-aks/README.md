@@ -148,8 +148,7 @@ kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/ve
   python -c "import urllib.request; print(urllib.request.urlopen('http://version-page-internal').read().decode())"
 ```
 
-It prints the version page's HTML, answered by one of the pods. An Ingress would not be the answer for "only inside the cluster":
-an Ingress routes HTTP traffic from outside the cluster in.
+It prints the version page's HTML, answered by one of the pods. ClusterIP publishes no public IP; the separate public Service still exposes the same pods. For a genuinely internal-only API, omit that public Service and check other deliberately configured routes. ClusterIP is not an access-control policy by itself.
 
 **More pods when the CPU is busy.** A Deployment holds a number of pods and does not react to load. A HorizontalPodAutoscaler
 changes that number: [`hpa.yaml`](hpa.yaml) keeps between 3 and 6 pods and adds pods when the average CPU use passes 50 percent
@@ -164,9 +163,7 @@ kubectl get hpa version-page
 kubectl get pods
 ```
 
-`get hpa` shows the pods' CPU use against the 50 percent target, and the replica count. Watch the count while the load runs: when
-the average CPU use passes the target, it climbs above 3, up to 6, and `get pods` lists the new pods. When the load is gone, the
-autoscaler brings the count back down, which takes a few minutes. A VerticalPodAutoscaler would change the size of each pod (its CPU and memory) and not the number of pods. One caution
+`get hpa` shows the pods' CPU use against the 50 percent target, and the replica count. Watch the count while the load runs. If sustained CPU use exceeds the target, the autoscaler can increase the count above 3, up to 6. If it does not, check metrics and the actual load. When the load is gone, scale-down takes time. A VerticalPodAutoscaler adjusts resource requests for each pod rather than the number of pods; it is not configured in this lab. One caution
 from the Kubernetes documentation: once an autoscaler manages a Deployment, remove `replicas` from its manifest, because applying
 the file again sets the count back to that number. This lab keeps `replicas: 3` so the first deploy gives three pods, and
 `minReplicas: 3` is the same number, so applying the file again only sets the count back to the floor.
@@ -183,7 +180,7 @@ kubectl delete job version-page-batch
 ```
 
 `get jobs` lists it with `COMPLETIONS` of `1/1` once it has finished, and the log is the line the container printed, `batch run
-finished`. A Job is for work that ends; a Deployment is for work that keeps running.
+finished`. A Job is for work that ends; a Deployment is for work that keeps running. For example, a batch process generating embeddings could use a Job manifest with a different image or command. Keep that manifest in source control and apply it from a deployment pipeline. Infrastructure templates such as Bicep provision the Azure cluster; the Kubernetes YAML describes the workload to run in it.
 
 ### Perform a rolling update and inspect rollout status
 
@@ -192,7 +189,14 @@ and counts runs of the same answer, so you can see the switch:
 
 ```bash
 IP=$(kubectl get service version-page --output jsonpath='{.status.loadBalancer.ingress[0].ip}')
-for i in $(seq 1 60); do curl -s "http://$IP" | grep "<h1>"; sleep 1; done | uniq -c
+for i in $(seq 1 60); do
+  if BODY=$(curl -fsS --max-time 5 "http://$IP"); then
+    printf '%s\n' "$BODY" | grep '<h1>' || printf '%s\n' 'Response missing version heading'
+  else
+    printf '%s\n' 'Request failed'
+  fi
+  sleep 1
+done | uniq -c
 ```
 
 In the first terminal, do the three steps of a rollout by manifest: change the image tag in the file, apply the file, and check the
@@ -207,11 +211,7 @@ kubectl get replicasets
 kubectl rollout history deployment/version-page
 ```
 
-Changing the image changes the pod template, so the Deployment creates a second ReplicaSet and moves pods over a few at a time
-(by default, `maxSurge` and `maxUnavailable` of 25%): new pods start, and old pods are only removed once the new ones are
-ready. `rollout status` follows it until it finishes and then prints that the Deployment was successfully rolled out. `get
-replicasets` shows the old ReplicaSet at 0 pods and the new one at 3. `rollout history` lists the two revisions. The loop in the
-second terminal prints the `Version 1.0` line, then the `Version 2.0` line, and the page never stopped answering.
+Changing the image changes the pod template, so the Deployment creates a second ReplicaSet. The default rolling-update budgets are 25% for `maxSurge` (rounded up) and 25% for `maxUnavailable` (rounded down). At three desired pods, that allows one extra pod and zero unavailable pods; with another desired count, the budgets may differ. `rollout status` waits for completion. `get replicasets` should then show the old ReplicaSet with zero desired pods and the new one with the current desired count, which may vary with the HPA. `rollout history` lists the revisions. The observer should show version 1.0 and eventually version 2.0. Keep any failed requests or missing headings visible: the observation is useful evidence but not a proof of zero downtime.
 
 Now go back:
 
@@ -372,14 +372,24 @@ kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/ve
   python -c "import socket; print(socket.gethostbyname('version-page'))"
 ```
 
-It prints the Service's cluster address: the name resolves, so DNS is not the problem here. The empty endpoints are.
+It prints the Service's cluster address: the name resolves, so DNS is not the problem here. The empty endpoints are. Now try HTTP from inside the cluster through the same Service, which has a cluster address even though it also has a public IP:
 
-Apply the correct Service again and the page returns:
+```bash
+kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/version-page:1.0" --command -- \
+  python -c "import urllib.request; print(urllib.request.urlopen('http://version-page', timeout=5).read().decode())"
+```
+
+Expect the request to fail or time out. DNS alone is not evidence that the Service can route to a ready pod. After restoring, repeat the internal HTTP check as well as the public one.
+
+Apply the correct Service again and confirm the page returns:
 
 ```bash
 kubectl apply -f service.yaml
 kubectl describe service version-page
-curl -s -o /dev/null -w "%{http_code}\n" "http://$IP"
+kubectl get endpointslices -l kubernetes.io/service-name=version-page
+kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/version-page:1.0" --command -- \
+  python -c "import urllib.request; print(urllib.request.urlopen('http://version-page', timeout=5).read().decode())"
+curl -fsS -o /dev/null -w "%{http_code}\n" "http://$IP"
 ```
 
 **A Service with the wrong port.** [`broken/service-wrong-targetport.yaml`](broken/service-wrong-targetport.yaml) has the right
