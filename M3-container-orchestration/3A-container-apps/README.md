@@ -122,7 +122,7 @@ az containerapp revision list --name version-page --resource-group "$RESOURCE_GR
 is sent to port 8000 inside the container (the port the Dockerfile's `gunicorn` listens on). The revision list shows one
 revision, the first one.
 
-Last, a job in the same environment. An app runs all the time and serves requests; a job is a container that runs a task for a
+Last, a job in the same environment. An app provides an ongoing service endpoint even if its replicas scale to zero; a job runs a task for a
 finite time and then stops. The version page never ends, so the job uses Microsoft's public sample image, which waits a few
 seconds, prints a message and stops. The schedule is the trigger type `Schedule` and a cron expression: `*/2 * * * *` is every
 two minutes, and cron expressions in a job are evaluated in UTC:
@@ -274,10 +274,9 @@ version at the end of the address to keep a fixed one.
 
 Two choices decide this setup. Where the key lives: a Key Vault *secret*, not a Key Vault key, and not a
 Container Apps secret, which lives inside the app's environment. How the app gets in: a *managed identity*, which has no credential
-for anyone to keep; a service principal needs a secret or a certificate that someone has to renew, and workload identity is how
-pods of a Kubernetes cluster (AKS) get an identity, not how a container app does.
+for anyone to keep; a service principal configured with a client secret or certificate requires you to manage that credential (federation is another option). AKS workload identity is a separate mechanism for Kubernetes workloads, not the managed identity attached to this Container App.
 
-A running revision does not pick up a *changed* secret value by itself: restart it with
+For an ordinary Container Apps secret whose literal value changes, do not assume a running revision picks up the new value by itself. This is different from the versionless Key Vault reference above. Restart the affected revision with
 `az containerapp revision restart --name version-page --resource-group "$RESOURCE_GROUP" --revision <revision-name>`, or make
 a new revision.
 
@@ -334,8 +333,7 @@ az containerapp ingress traffic set --name version-page --resource-group "$RESOU
 python load.py "https://$FQDN" --seconds 10 --count Message
 ```
 
-The last run counts only the old message: every request is back on the old revision. That is the rollback: a weight moved, and
-nothing to restart. (Nothing was wrong with the new revision in this lab, so the next steps use it.)
+Once the routing change settles, successful responses should contain only the old message. Check the failure count separately. That is the rollback: a weight moved without creating a new revision. If its replicas have scaled to zero, the old revision may still need time to wake up. (Nothing was wrong with the new revision in this lab, so the next steps use it.)
 
 **A label for testers.** A label is a name for one revision, with a URL of its own. Testers call that URL whatever the weights are,
 so they try the new revision while production stays on the old one. Labels are most useful in multiple revision mode, which is
@@ -406,15 +404,14 @@ a count one above or below what you expect is not an error.
 
 Now stop sending requests and keep looking at the replica count. Scaling in takes a while: the scale behavior table in
 Microsoft Learn lists a 300-second scale-down stabilization window and a 300-second cool-down before the last replica goes,
-so expect several minutes before the list is empty, and read the clock rather than a promise. With zero replicas nothing is
-billed for the app. The next request starts a replica again, and that first answer is slower (a cold start):
+so expect several minutes before the list is empty, and read the clock rather than a promise. At zero replicas, this Consumption app has no replica CPU or memory usage to bill. Other charges can still apply. The next request can start a replica again, and the first answer may be slower (a cold start):
 
 ```bash
 time curl -s -o /dev/null "https://$FQDN"
 ```
 
 To keep one replica ready for the first request, set a minimum. The readiness probe says when a replica may get requests; the
-minimum says whether a replica exists at all, so an app that must always be available needs both. The scale limits are part of the
+minimum says how many replicas the platform should maintain. Both matter for availability, but setting a minimum of one is not a guarantee of uninterrupted service. The scale limits are part of the
 template, so this makes a new revision:
 
 ```bash
@@ -422,7 +419,7 @@ az containerapp update --name version-page --resource-group "$RESOURCE_GROUP" --
 time curl -s -o /dev/null "https://$FQDN"
 ```
 
-The answer is quick this time, because one replica kept running. The probe could not do that: it checks a replica, and it does not
+Wait for the minimum of one to be ready and compare the actual response time; it may be quicker because a replica is already running. The probe could not do that: it checks a replica, and it does not
 start one or keep one. A replica that stays running is billed while it runs, so the zero from before is the cheaper setting for an
 app that can wait for a cold start.
 
@@ -529,8 +526,8 @@ az containerapp ingress show --name version-page --resource-group "$RESOURCE_GRO
 
 The console log is the app's own output: gunicorn prints `Listening at: http://0.0.0.0:8000` when it starts, while the ingress
 says 9000. (`--tail 300` reaches back to the start-up lines, because the log also fills with one line per request, and you may see
-`GET /health` lines from the readiness probe among them.) The readiness probe of `app.yaml` asks port 8000 directly, where the app does answer, so the revision can keep looking
-healthy while the page is down: do not wait for the revision list to change. Ask the app from the inside instead, with the
+`GET /health` lines from the readiness probe among them.) The readiness probe of `app.yaml` asks port 8000 directly, where the app does answer, so the revision can appear
+healthy while the page is down, although other platform probes may also report a problem. Do not rely on the revision list alone. Ask the app from the inside instead, with the
 container console, which is a shell in a running replica. Exit it with Ctrl-D:
 
 ```bash
@@ -563,6 +560,4 @@ Then delete `.env`, `app.rendered.yaml` and `cookies.txt`: the first two name re
 is kept in a soft-deleted state and holds its name for the retention period; the name here is random, so this does not get in
 the way.
 
-Cost: a container app is billed for the resources its replicas use while they run, and not at zero replicas. The registry costs
-money per day while it exists, and the environment's Log Analytics workspace is billed as its own service, so delete the group
-when you are done rather than leaving the section standing.
+Cost: the Consumption profile bills replica resource usage and applicable requests; at zero replicas there is no replica CPU or memory usage. Dedicated workload profiles have a different billing model. The registry and Log Analytics can incur separate charges, so delete the dedicated lab group when you finish. See [Container Apps billing](https://learn.microsoft.com/en-us/azure/container-apps/billing).
