@@ -449,7 +449,7 @@ Where to look, in the order things happen:
    `lastDeliveryOutcome`. Delete `deadletter.json` when you have read it.
 
 The reason matters. A handler that raises an error is retried until a limit is reached. An endpoint that answers that the
-request itself is bad (HTTP 400 or 413) is not retried at all, and the event is dead-lettered at once. If you did not set a
+request itself is bad (HTTP 400 or 413) is not retried at all, and the event is scheduled for dead-lettering (the blob write is asynchronous). If you did not set a
 dead-letter location, the event is dropped and the metrics are all that show it.
 
 #### The same failure, answered with a 400
@@ -479,6 +479,16 @@ now holds the blob from the first run and the new one. Download both and compare
 and `lastDeliveryOutcome`. The event the handler rejected with a 400 was scheduled for dead-lettering at once, and is not
 retried; the event the trigger failed on went through its attempts first. A 400 is the handler saying that this event can
 never be accepted, so retrying it would only repeat the answer.
+
+### Teaching checkpoints: choosing sources, filters, and delivery policies
+
+- The classic topic limit is 500 event subscriptions per topic. Use independent topics within an Event Grid domain for a many-customer design with scoped access and a shared publishing endpoint. A system topic represents an Azure resource and a partner topic represents an integrated external publisher.
+- A native Azure Functions Event Grid destination handles subscription validation; the lab webhook illustrates returning HTTP 200 with a JSON `validationResponse`. Publisher authorization (Entra or, when enabled, `aeg-sas-key` / `aeg-sas-token`) is separate from endpoint validation and subscription event lifetime.
+- A numeric greater-than filter excludes the boundary value itself. OR alternatives belong inside one comparison; separate advanced comparisons form AND. A season-dependent business condition needs an evaluated event property (such as `currentSeason=true`) or a maintained subscription filter, not an implicit Event Grid clock.
+- For the combined prefix and PDF row, expect doc-001 and doc-002. The dead-letter destination and retry policy handle failed deliveries, not excluded events.
+- Classic push defaults: up to 30 attempts and 1,440 minutes, ending when the applicable limit is reached. HTTP 400 or 413 can schedule immediate dead-lettering rather than retrying, but the blob write is asynchronous. Without a configured destination events can be dropped. Fix the issue before explicitly replaying; the dead-letter container does not replay itself.
+
+References: [Quotas](https://learn.microsoft.com/azure/event-grid/quotas-limits), [Event filtering](https://learn.microsoft.com/azure/event-grid/event-filtering), [Delivery and retry](https://learn.microsoft.com/azure/event-grid/delivery-and-retry), [Manage delivery](https://learn.microsoft.com/azure/event-grid/manage-event-delivery).
 
 ## Clean up
 
