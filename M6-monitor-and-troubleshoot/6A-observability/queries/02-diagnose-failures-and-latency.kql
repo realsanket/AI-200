@@ -4,7 +4,7 @@
 //   AppRequests, AppDependencies, AppExceptions, AppPerformanceCounters  (Application Insights' own page calls the first three
 //   requests, dependencies and exceptions, with other column names: the same data, a different scope)
 // plus ContainerAppConsoleLogs_CL for what the containers printed.
-// Query 14 is the exception: run it from the Application Insights resource's own Logs page, which has the other names.
+// Queries 14a–14d are the exception: run it from the Application Insights resource's own Logs page, which has the other names.
 // Query 15 also names ContainerLogV2 (AKS) and FunctionAppLogs (Functions), tables that exist only when those services send logs here.
 // Each query is the lines up to the next blank line. Put the cursor in one and press Shift+Enter.
 // ItemCount is how many real events one stored row stands for when sampling is on, so sum(ItemCount) counts and count() can undercount.
@@ -16,7 +16,8 @@ AppRequests
 | summarize failed = sum(ItemCount) by AppRoleName, Name, ResultCode
 | order by failed desc
 
-// 2. How slow is each operation? Averages hide the slow tail, so read the percentiles.
+// 2. How slow is each operation? Averages hide the slow tail, so read the percentiles of stored rows.
+// With sampling, consider percentilew(DurationMs, ItemCount, 95) for weighted estimates.
 AppRequests
 | where TimeGenerated > ago(1h)
 | summarize requests = sum(ItemCount), p50_ms = percentile(DurationMs, 50), p95_ms = percentile(DurationMs, 95) by AppRoleName, Name
@@ -57,13 +58,36 @@ AppRequests
   ) on OperationId
 | project OperationId, ApiRequest, ApiMs, ApiResult, Call, CallMs, CallSuccess, CallResult, BackendRequest, BackendMs, BackendResult
 
+// 5b. The precise call path when a trace contains multiple requests or dependencies.
+// First correlate the trace; then match the dependency's ParentId to the API span Id and the backend's
+// ParentId to the dependency span Id. A missing backend row is missing evidence, not proof it did not run.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where AppRoleName == "api" and Name == "POST /process-document" and Success == false
+| project OperationId, ApiSpanId = Id, ApiMs = DurationMs, ApiResult = ResultCode
+| join kind=inner (
+    AppDependencies
+    | where TimeGenerated > ago(1h)
+    | where AppRoleName == "api"
+    | project OperationId, ApiParentId = ParentId, CallSpanId = Id, Call = Name, CallMs = DurationMs, CallSuccess = Success
+  ) on OperationId, $left.ApiSpanId == $right.ApiParentId
+| join kind=leftouter (
+    AppRequests
+    | where TimeGenerated > ago(1h)
+    | where AppRoleName == "backend"
+    | project OperationId, BackendParentId = ParentId, BackendSpanId = Id, BackendMs = DurationMs, BackendResult = ResultCode
+  ) on OperationId, $left.CallSpanId == $right.BackendParentId
+| project OperationId, ApiSpanId, ApiMs, ApiResult, CallSpanId, Call, CallMs, CallSuccess, BackendSpanId, BackendMs, BackendResult
+
 // 6. What was thrown behind the failed requests? Join the exceptions to the failed requests on OperationId.
+// This is a trace-level correlation; a multi-request trace can yield multiple matching pairs.
 AppRequests
 | where TimeGenerated > ago(1h)
 | where Success == false
 | project OperationId, FailedRequest = Name
 | join kind=inner (
     AppExceptions
+    | where TimeGenerated > ago(1h)
     | project OperationId, ExceptionRole = AppRoleName, ExceptionType
   ) on OperationId
 | summarize exceptions = count() by FailedRequest, ExceptionRole, ExceptionType
@@ -118,8 +142,22 @@ AppRequests
   ) on OperationId
 | summarize avgDepDuration = avg(depDuration) by OperationName
 
+// 13b. Only failed dependency calls, directly belonging to failed requests. Both inputs use the same time window.
+// Change 1h to 24h on both sides for a 24-hour investigation.
+AppRequests
+| where TimeGenerated > ago(1h)
+| where Success == false
+| project OperationId, RequestId = Id, OperationName
+| join kind=inner (
+    AppDependencies
+    | where TimeGenerated > ago(1h)
+    | where Success == false
+    | project OperationId, DependencyParent = ParentId, depDuration = DurationMs
+  ) on OperationId, $left.RequestId == $right.DependencyParent
+| summarize avgFailedDepDurationMs = avg(depDuration) by OperationName
+
 // 14a. Requests per result code, most frequent first (Application Insights names). Time range picker: "Last 24 hours".
-// Open Logs from the Application Insights resource, not the workspace: the names in 14a, 14b and 14c do not exist in the workspace.
+// Open Logs from the Application Insights resource, not the workspace: the resource-scoped names in 14a–14d are different from the workspace schema.
 requests
 | summarize request_count = count() by resultCode
 | order by request_count desc
@@ -139,13 +177,23 @@ requests
   ) on operation_Id
 | summarize avgDepDuration = avg(depDuration) by operation_Name
 
+// 14d. The failed-dependency variant of query 13b (Application Insights names).
+requests
+| where timestamp > ago(1h) and success == false
+| project operation_Id, RequestId = id, operation_Name
+| join kind=inner (
+    dependencies
+    | where timestamp > ago(1h) and success == false
+    | project operation_Id, DependencyParent = operation_ParentId, depDuration = duration
+  ) on operation_Id, $left.RequestId == $right.DependencyParent
+| summarize avgFailedDepDuration = avg(depDuration) by operation_Name
+
 // 15. A one-time look at the logs of several services in one query. Each leg is cut down to the same three columns first
 // (time, who, message). isfuzzy=true lets the query run when a table does not exist: here only the Container Apps table has
 // rows, and each table that does not exist (AKS ContainerLogV2, Functions FunctionAppLogs) gives a warning in the query status.
 // withsource shows which table each row came from.
 union isfuzzy=true withsource=SourceTable
-    (ContainerAppConsoleLogs_CL | project TimeGenerated, Role = ContainerAppName_s, Message = Log_s),
-    (ContainerLogV2 | project TimeGenerated, Role = PodName, Message = tostring(LogMessage)),
-    (FunctionAppLogs | project TimeGenerated, Role = AppName, Message)
-| where TimeGenerated > ago(1h)
+    (ContainerAppConsoleLogs_CL | where TimeGenerated > ago(1h) | project TimeGenerated, Role = ContainerAppName_s, Message = Log_s),
+    (ContainerLogV2 | where TimeGenerated > ago(1h) | project TimeGenerated, Role = PodName, Message = tostring(LogMessage)),
+    (FunctionAppLogs | where TimeGenerated > ago(1h) | project TimeGenerated, Role = AppName, Message)
 | order by TimeGenerated asc

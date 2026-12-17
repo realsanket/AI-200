@@ -65,9 +65,18 @@ def call_api():
 
 
 # 4. Spans: tracer.start_as_current_span makes the span and keeps it current while the block runs.
-with tracer.start_as_current_span("process_request"):
-    reply = call_api()
-    print(f"the api answered {reply.status_code}")
-
-# The batch processor sends in the background: send what is left before the script ends.
-provider.force_flush()
+try:
+    with tracer.start_as_current_span("process_request") as span:
+        # Print the local ID in every propagation mode, even when no header is sent.
+        print(f"client trace ID: {span.get_span_context().trace_id:032x}")
+        reply = call_api()
+        print(f"the api answered {reply.status_code}")
+        # A manual span does not infer failure from an HTTP status code.
+        if reply.status_code >= 400:
+            span.set_status(trace.Status(trace.StatusCode.ERROR, f"HTTP {reply.status_code}"))
+finally:
+    # Let queued spans finish exporting even if the request raised an exception.
+    # A successful flush does not prove that the workspace has ingested the data.
+    if not provider.force_flush():
+        print("Warning: the trace flush did not finish in time.")
+    provider.shutdown()
