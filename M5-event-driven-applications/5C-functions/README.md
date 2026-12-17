@@ -603,7 +603,7 @@ it when the instance is overloaded. You turn it on in `host.json`, the file with
 }
 ```
 
-Dynamic concurrency is off until you set it. It supports the Blob Storage, Queue Storage and Service Bus triggers. It does
+Dynamic concurrency is off until you set it. It supports Queue Storage, Service Bus and supported Blob Storage trigger configurations. It does
 not apply to an HTTP or a timer trigger. The host manages the concurrency of each function separately, so one busy function
 does not take the number from another. The setting belongs in `host.json`: not in `function.json`, which describes one
 function's bindings, and not in `local.settings.json`, which holds your local settings. `snapshotPersistenceEnabled` lets the host
@@ -688,6 +688,17 @@ function app of its own, the two settings, `func azure functionapp publish`):
 az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \
   --role "Azure Service Bus Data Sender" --scope "$NAMESPACE_ID"
 ```
+
+### Teaching checkpoints: trigger, binding, reliability, and hosting
+
+- The HTTP-only project issues a receipt but does not publish to a queue. The Service Bus output-binding project connects the HTTP request to the worker. Neither project performs model inference or implements durable request deduplication. Use a stable request ID with an atomic durable claim/result in a production design.
+- The separate triggers-and-bindings project demonstrates HTTP -> Storage queue -> queue-triggered worker, with Blob input for settings and Blob output for results. A different function could combine an HTTP trigger and a Blob input binding to read a blob synchronously; the input binding does not trigger it. For a real document upload, persist the document before enqueueing its reference, and persist the job result separately.
+- Initializing a Functions project (`func init`) and adding a function (`func new`) are separate. The actual lab opens the provided Python v2 model project. Local Core Tools normally bypasses function-key enforcement; check hosted auth independently, using `x-functions-key` without recording the key.
+- The legacy Windows Consumption default/maximum execution durations are 5/10 minutes; `functionTimeout` configures execution subject to plan limits. The approximately 230-second HTTP response limit is independent. Premium can host a custom Linux Functions image with event-driven scaling; Functions on Container Apps is another option. Flex is the code-deployment baseline here.
+- Enable the app identity first, then grant vault access using the vault's authorization model: Key Vault Secrets User for RBAC, or secret Get for access policies. A user-assigned identity has a separate lifecycle; configure `keyVaultReferenceIdentity` if it is the identity selected for references. The OIDC sample workflow is a deployment illustration, not executed proof.
+- `dynamicConcurrencyEnabled` and `snapshotPersistenceEnabled` configure supported per-instance trigger concurrency (supported Service Bus, Queue Storage and Blob Storage trigger configurations); they are not HTTP/Timer settings and do not set replica counts.
+
+References: [Functions hosting and timeouts](https://learn.microsoft.com/azure/azure-functions/functions-scale), [Dynamic concurrency](https://learn.microsoft.com/azure/azure-functions/functions-concurrency), [Key Vault references](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references).
 
 ## Clean up
 
