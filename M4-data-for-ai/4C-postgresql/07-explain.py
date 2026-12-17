@@ -71,13 +71,14 @@ with connect() as conn:
     for name in ("shared_buffers", "work_mem", "maintenance_work_mem", "hnsw.ef_search"):
         print(f"  {name} = {conn.execute('SELECT current_setting(%s)', (name,)).fetchone()[0]}")
 
-    # The cache hit ratio: the share of block reads PostgreSQL found in memory (shared_buffers) instead of reading from disk.
+    # The cache hit ratio: the share of requested blocks PostgreSQL found in shared_buffers.
+    # blks_read can include blocks served by the operating system cache, not necessarily physical disk I/O.
     # The counters cover the whole database since statistics were last reset, not only this script.
     hit, read = conn.execute(
         "SELECT blks_hit, blks_read FROM pg_stat_database WHERE datname = current_database()"
     ).fetchone()
     ratio = 100 * hit / (hit + read) if hit + read else 0
-    print(f"Cache hit ratio: {ratio:.2f} % ({hit} blocks found in memory, {read} read from disk)")
+    print(f"Cache hit ratio: {ratio:.2f} % ({hit} blocks found in shared buffers, {read} read into shared buffers)")
 
     # P95 and P99: the same query, repeated. The fixed workload is what makes a before and an after comparable.
     RUNS = int(os.environ.get("RUNS", "50"))
