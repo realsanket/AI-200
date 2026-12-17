@@ -91,7 +91,7 @@ echo "REDIS_HOST=$(az redisenterprise show --name $CACHE --resource-group $GROUP
 python 01-connect.py
 ```
 
-The script prints `PING: True` and `GET: Hello from Azure Managed Redis!`. There is no password in the code: `redis-entraid` asks `DefaultAzureCredential` for a token for `https://redis.azure.com/.default`, uses your object ID as the user name and the token as the password, and renews the token before it expires. The connection is TLS only, on port 10000.
+The script prints `PING: True`, `GET: Hello from Azure Managed Redis!`, and the remaining TTL (set to 60 seconds). It removes only the `Message` test key afterwards. There is no password in the code: `redis-entraid` asks `DefaultAzureCredential` for a token for `https://redis.azure.com/.default`, uses your object ID as the user name and the token as the password, and renews the token before it expires. The connection is TLS only, on port 10000.
 
 ### Redis data types
 
@@ -130,7 +130,7 @@ Three different things keep a cache honest, and they answer different questions:
 | `volatile-ttl` (`VolatileTTL`) | keys with the shortest time left, among keys that have a TTL |
 | `allkeys-random`, `volatile-random` | random keys |
 
-The default is `VolatileLRU`. That is the policy to question when embeddings live under keys such as `doc:42` without a TTL: with a `volatile-*` policy, a key with no TTL can never be evicted, so memory fills with keys nobody reads. To keep the **frequently used embeddings in memory and let the rarely used ones go**, use an `allkeys-*` policy: `allkeys-lru` removes the least recently used, and `allkeys-lfu` follows access frequency most directly. `EXPIRE` is not an eviction strategy (it is a time limit on one key), `volatile-ttl` ignores how often a key is read, and `noeviction` means no key ever leaves. Eviction is a policy on the database, read and changed with the CLI:
+The default is `VolatileLRU`. That is the policy to question when embeddings live under keys such as `doc:42` without a TTL: with a `volatile-*` policy, a key with no TTL can never be evicted, so memory fills with keys nobody reads. To keep the **frequently used embeddings in memory and let the rarely used ones go**, use an `allkeys-*` policy: `allkeys-lru` removes the least recently used, and `allkeys-lfu` follows access frequency most directly. `EXPIRE` is not an eviction strategy (it is a time limit on one key), `volatile-ttl` ignores how often a key is read, and `noeviction` means memory-pressure eviction is disabled; writes requiring additional memory can be rejected, though TTL and explicit deletion still work. Eviction is a policy on the database, read and changed with the CLI:
 
 ```bash
 az redisenterprise database show --resource-group $GROUP --cluster-name $CACHE --query evictionPolicy --output tsv
@@ -170,7 +170,7 @@ r.expire("doc:1", 600)
 
 `HSET` writes the fields of a hash, and the embedding is one of them, as bytes. `EXPIRE` puts ten minutes (600 seconds) on the whole key. **Nothing in these two lines makes the vector searchable.** That takes an index:
 
-1. **No index: the search finds nothing.** The script runs the nearest-neighbor query before any index exists, and prints what Redis answers: an error, not a list of results. The embeddings are in Redis, and that is not enough. If a chatbot's vector queries do not return matches while the embeddings are stored, the fix is to create a vector index on the field, with the right key prefix, vector type, dimension and distance metric, not to add a metadata index, geo-replication or a TTL.
+1. **No index: the search reports an error.** The script runs the nearest-neighbor query before any index exists, and prints what Redis answers: an error, not a list of results. The embeddings are in Redis, and that is not enough. If a chatbot's vector queries do not return matches while the embeddings are stored, the fix is to create a vector index on the field, with the right key prefix, vector type, dimension and distance metric, not to add a metadata index, geo-replication or a TTL.
 2. **A FLAT index.** `FT.CREATE` with a `VECTOR` field. Redis indexes the hashes that already exist, in the background. The two queries then print their results:
 
 ```

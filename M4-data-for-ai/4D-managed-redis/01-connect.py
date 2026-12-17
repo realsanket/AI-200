@@ -26,6 +26,8 @@ r = redis.Redis(
 )
 
 print("PING:", r.ping())
-r.set("Message", "Hello from Azure Managed Redis!")
+r.set("Message", "Hello from Azure Managed Redis!", ex=60)
 print("GET:", r.get("Message"))
+print("TTL:", r.ttl("Message"), "seconds left")
+r.delete("Message")
 r.close()

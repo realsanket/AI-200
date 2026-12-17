@@ -1,6 +1,6 @@
 """Create a vector index in Redis, add items, and find the nearest ones.
 
-Shows: vectors stored as bytes in hashes with a ten-minute TTL, a search that finds nothing because no index exists yet,
+Shows: vectors stored as bytes in hashes with a ten-minute TTL, a search that reports an error because no index exists yet,
 FT.CREATE with a vector field (FLAT, an exact search), then the same data under an HNSW index (an approximate search for
 large sets). The score is a distance: smaller means closer.
 Needs: a cache created with the RediSearch module, REDIS_HOST in .env,
