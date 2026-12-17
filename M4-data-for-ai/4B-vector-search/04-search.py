@@ -28,6 +28,8 @@ parser.add_argument("--no-top", action="store_true", help="run the query without
 args = parser.parse_args()
 question = " ".join(args.question) or "Forgot my login password"
 K = args.k
+if K < 1:
+    parser.error("--k must be a positive integer")
 
 if os.environ.get("AZURE_OPENAI_ENDPOINT"):
     token_provider = get_bearer_token_provider(DefaultAzureCredential(), "https://ai.azure.com/.default")
@@ -47,7 +49,7 @@ container = client.get_database_client(os.environ["COSMOS_DATABASE"]).get_contai
 
 # With the cosine distance function a higher score means closer, and ORDER BY puts the closest first.
 # ORDER BY ranks the articles by distance; TOP cuts the ranked list to the best K. Without TOP the query returns
-# every article and costs more RUs than it needs to.
+# every article, which can increase RU cost.
 top = "" if args.no_top else "TOP @k "
 results = container.query_items(
     query=f"SELECT {top}c.id, c.content, VectorDistance(c.embedding, @embedding) AS score "
@@ -57,7 +59,13 @@ results = container.query_items(
 )
 
 print(f"Question: {question}\n")
-for rank, item in enumerate(results, start=1):
-    print(f"{rank}. {item['score']:.4f}  {item['id']}  {item['content']}")
+rank = 0
+total_ru = 0.0
+for page in results.by_page():
+    for item in page:
+        rank += 1
+        print(f"{rank}. {item['score']:.4f}  {item['id']}  {item['content']}")
+    # As in 4A's measurement lab, sum the reported charge for each response page.
+    total_ru += float(container.client_connection.last_response_headers["x-ms-request-charge"])
 
-print(f"\nRequest charge: {container.client_connection.last_response_headers['x-ms-request-charge']} RU")
+print(f"\nRequest charge: {total_ru:.2f} RU")

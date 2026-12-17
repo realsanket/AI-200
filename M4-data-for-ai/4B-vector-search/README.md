@@ -79,9 +79,7 @@ rank anything.
 | `diskANN` | approximate, high recall | 4,096 | the best choice when a search covers more than 50,000 vectors |
 
 `quantizedFlat` and `diskANN` need at least 1,000 vectors; with fewer, Cosmos DB scans every vector instead. Quantizing and the
-DiskANN graph exist to cut the RUs of a vector query, so when a vector query's RU charge spikes, the fix is the index type (for
-example from `flat` to `quantizedFlat` or `diskANN`) and its tuning, not a composite index (that is for filters and sorts on
-ordinary properties) and not Strong consistency (which makes reads cost more). The optional `quantizationByteSize` of a
+DiskANN graph can reduce RU use. If vector query cost spikes, check the dataset size, query scope, vector index type and tuning. A composite index supports ordinary filters and sorts, not vector ranking; Strong consistency addresses read guarantees rather than vector-search efficiency. The optional `quantizationByteSize` of a
 `quantizedFlat` or `diskANN` index (1 to 512, chosen by the service if you leave it out) sets how coarse the quantizing is: a larger
 value can mean more accurate results at a higher RU cost. Compare recall and the request charge on realistic embeddings before and
 after any change; Learn warns that randomly generated vectors are a poor test.
@@ -239,8 +237,7 @@ large container.
 python 03-store-embeddings.py
 ```
 
-One embeddings request turns all five article texts into vectors, and each article is stored with its vector in the `embedding`
-property:
+One embeddings request turns all five article texts into vectors. The script validates response indices, number of vectors and the actual `/embedding` policy's dimensions, plus finite numeric array values, before it writes any article. A matching dimension count is necessary but does not prove model compatibility. Each article is then stored with its vector in the `embedding` property:
 
 ```text
 stored DOC-01: How to reset your password (list of <n> numbers)
@@ -284,8 +281,7 @@ ORDER BY VectorDistance(c.embedding, @embedding)
 
 `VectorDistance` appears twice: in `SELECT` to show the score, in `ORDER BY` to rank by it. With `cosine`, a higher score is closer,
 and the closest comes first. `ORDER BY` ranks and `TOP` cuts: `TOP` keeps the best three (`--k 5` keeps the best five, which with
-five articles is all of them, ranked); always use it, or the search returns many more results and costs more
-RUs. The output is the three nearest articles with their scores and the request charge of the query:
+five articles is all of them, ranked). Use `TOP` when only a limited number of neighbors is needed. Returning more can increase RU use. The script adds the request charges reported for the query response pages instead of displaying only the final response's charge. The output is the three nearest articles with their scores and the measured request charge:
 
 ```text
 Question: Forgot my login password
@@ -307,7 +303,7 @@ python 04-search.py --no-top
 ```
 
 With five articles there is little to see, because the query has little to return. On a container with many vectors a query without
-`TOP` reads and returns far more, and costs more RUs and time. That is why the `TOP` is always there.
+`TOP` can return far more and cost more RUs and time. Compare actual charges for identical inputs rather than assuming a particular improvement. That is why the application normally specifies a limit.
 
 ## Clean up
 
