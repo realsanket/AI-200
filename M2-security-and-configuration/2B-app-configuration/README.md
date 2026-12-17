@@ -82,8 +82,10 @@ request limit. A longer interval means fewer requests and slower pickup of a cha
 pickup. Environment variables cannot do this: they are read when the app starts, so changing one means a restart.
 
 **A sentinel key keeps a group of changes together.** Change all the settings you want to change first, then change one extra key, the
-sentinel, last. The app watches only the sentinel, and when it changes the provider reloads every setting at once, so the app never
-runs on half a change, and it asks the store about one key instead of many. In Python that is `refresh_on=[WatchKey("Assistant:Sentinel")]`.
+sentinel, last. The app watches only the sentinel for ordinary setting changes, and when it changes the provider refreshes the
+selected settings. This reduces checks against individual keys and helps readers pick up a related set after it is published. It is
+not a transaction or a guarantee against concurrent writes, an application starting midway through an edit, or propagation delays.
+In Python that is `refresh_on=[WatchKey("Assistant:Sentinel")]`. See the [Python provider refresh guidance](https://learn.microsoft.com/en-us/azure/azure-app-configuration/reference-python-provider#configuration-refresh).
 The ASP.NET Core provider does the same with `refreshOptions.Register("SentinelKey", refreshAll: true)` and sets the interval with
 `SetRefreshInterval`.
 
@@ -186,8 +188,24 @@ is:
 | `ChainedTokenCredential` | the credentials you list, tried in order | you want a chain you choose: it can allow other systems than the app's identity |
 | `ClientSecretCredential` | a service principal, with a client id and a client secret | almost never: the secret is a credential you have to store |
 
-On your machine `DefaultAzureCredential` finds your `az login`, and a deployed app would use its managed identity. The managed
-identity lab below runs the web app with `ManagedIdentityCredential` as well.
+In the clean local lab `DefaultAzureCredential` can use your `az login`; on an identity-enabled Azure host it can use managed
+identity, but it is a credential chain and other configured credential sources may be attempted first. The managed identity lab
+below runs the web app with `ManagedIdentityCredential` as well. If a cloud workload may use only managed identity and needs the
+low-level Python client (rather than the provider), the corresponding pattern is:
+
+```python
+from azure.appconfiguration import AzureAppConfigurationClient
+from azure.identity import ManagedIdentityCredential
+
+credential = ManagedIdentityCredential()
+client = AzureAppConfigurationClient(base_url=endpoint, credential=credential)
+setting = client.get_configuration_setting(key="Assistant:Backend", label="Production")
+```
+
+This is an explanatory snippet for the identity-enabled host; `endpoint` is the store address and the labeled setting is created
+in the next lecture. It is not a new local lab command: a normal laptop lacks the app's managed identity. For the actual
+local-and-cloud compatible read, `02-read-labels.py` uses `DefaultAzureCredential` and the same exact-key-and-label method.
+`AddAzureAppConfiguration` is a .NET configuration-provider API, not the Python client constructor.
 
 If the data role has not applied yet, `load` keeps retrying: after 100 seconds, its default `startup_timeout`, it raises
 `TimeoutError`. Wait a few minutes and run the script again.
@@ -420,7 +438,7 @@ Environment: Production · MaxResults: 5
 
 **Change several settings together, with a sentinel.** Change a setting and nothing happens, because the app watches only the
 sentinel. Change the setting, wait longer than the refresh interval and call the app: the value has not moved. Then change the
-sentinel, last, and the next check after the interval reloads every setting at once:
+sentinel, last, and the next eligible refresh reloads the selected settings:
 
 ```bash
 az appconfig kv set --name "$APPCONFIG_NAME" --auth-mode login --yes --key "Assistant:MaxResults" --label Production --value 8
@@ -444,9 +462,10 @@ curl http://localhost:8000/assistant
 Environment: Production · MaxResults: 8
 ```
 
-The order is the point: with 100 settings to change, you write all 100 first and the sentinel last, and the app sees them all
-together. If the app reloaded as soon as any single key changed, it could read a half-finished change, and Microsoft Learn notes
-that watching one sentinel key also means fewer requests to the store than watching every key.
+The order is the point: with 100 settings to change, finish writing them before changing the sentinel. Existing readers that
+follow this convention reload the selected set on detecting that marker, rather than independently refreshing at each edit. It can
+reduce the number of store checks; increasing the refresh interval reduces checks further but slows adoption. The marker is not a
+multi-key transaction. Fresh processes, concurrent changes and failed refreshes need their own handling if strict consistency is required.
 
 **Roll the flag out to a group.** A flag can say who gets the feature. In the portal, open the store, then **Feature manager**, and
 edit `AIEnabled`. In the **Edit feature flag** dialog:
