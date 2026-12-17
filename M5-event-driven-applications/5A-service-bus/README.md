@@ -476,6 +476,16 @@ listening, so that a function can wake up and read them. That needs a Premium na
 role on the namespace, and the function that reads the messages needs the Azure Service Bus Data Receiver role. The Event
 Grid section covers the subscription side.
 
+### Teaching checkpoints: delivery, routing, and repair
+
+- In the Python receiver, JSON syntax and job structure are validated separately; `MalformedPayload` is used for either invalid syntax or unusable job fields. The replay script corrects only the known `summarise` typo. An arbitrary unsupported operation is not safe to silently change. The two original failure fixtures and the expected two dead-letter records are unchanged.
+- Processor-based SDKs (for example modern .NET) create the client, create a queue/subscription processor, attach message and error handlers, then start processing. Python's explicit receiver loop is an equivalent teaching pattern, not a literal processor API.
+- Deferral requires remembering the broker-assigned sequence number and explicitly retrieving it; no deferral timer returns it to normal receiving. Duplicate detection is about repeated sends within a finite history window, not redeliveries. Replaying into a duplicate-detecting entity requires deliberate message-ID handling.
+- Independent consumers need independent topic subscriptions. If more than one consumer may accept the same offer, use an atomic conditional claim in a durable shared store; different filtered subscriptions alone cannot enforce a single winner.
+- The Standard namespace is sufficient for these labs. Event Grid integration as a **source** needs a Premium namespace, management permission on the namespace, and Data Receiver access for a worker that later reads the actual messages.
+
+References: [Prevent message loss and duplicate processing](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-message-loss-and-duplicates), [Message deferral](https://learn.microsoft.com/azure/service-bus-messaging/message-deferral), [Event Grid integration](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-to-event-grid-integration-concept).
+
 ## Clean up
 
 ```bash

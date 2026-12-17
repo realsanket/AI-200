@@ -20,6 +20,10 @@ SUPPORTED_OPERATIONS = {"summarize"}
 FAILS_ONCE = "job-104"  # the summarization service fails once for this job, then recovers
 
 
+class InvalidJob(Exception):
+    """The JSON does not contain the fields needed to identify and process the job."""
+
+
 class UnsupportedOperation(Exception):
     """The worker does not know the operation. A retry will never fix that."""
 
@@ -33,6 +37,11 @@ failed_once = set()
 
 def process(job):
     """The pretend work: raises for the two kinds of failure."""
+    if not isinstance(job, dict) or any(
+        not isinstance(job.get(field), str) or not job[field].strip()
+        for field in ("jobId", "documentId", "operation")
+    ):
+        raise InvalidJob()
     if job["operation"] not in SUPPORTED_OPERATIONS:
         raise UnsupportedOperation(job["operation"])
     if job["jobId"] == FAILS_ONCE and job["jobId"] not in failed_once:
@@ -40,14 +49,14 @@ def process(job):
         raise TransientServiceError()
 
 
-# The four steps of a processor, in this order. Python has no processor class, so steps 2 to 4 are a receiver and a loop.
+# Python uses an explicit receiver and loop. In .NET a processor is configured with handlers before StartProcessingAsync.
 # Step 1: create the client.
 with ServiceBusClient(os.environ["SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"], DefaultAzureCredential()) as client:
     # Step 2: create the receiver for the queue. Peek-lock is the default: a message stays in the queue until it is settled.
     with client.get_queue_receiver(os.environ["QUEUE_NAME"], max_wait_time=5) as receiver:
-        # Step 4: start processing. The loop stops after 5 seconds with no new message.
+        # The loop stops after 5 seconds with no new message.
         for message in receiver:
-            # Step 3: register the handlers. The try block is the message handler; each except is an error handler.
+            # The try/except below implements message processing and expected failure settlement.
             try:
                 job = json.loads(str(message))
                 process(job)
@@ -60,6 +69,13 @@ with ServiceBusClient(os.environ["SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"], Defaul
                     error_description="The message body is not valid JSON.",
                 )
                 print(f"{message.message_id}: dead-lettered (the body is not valid JSON)")
+            except InvalidJob:
+                receiver.dead_letter_message(
+                    message,
+                    reason="MalformedPayload",
+                    error_description="Expected nonempty jobId, documentId and operation strings.",
+                )
+                print(f"{message.message_id}: dead-lettered (missing or invalid job fields)")
             except UnsupportedOperation as error:
                 receiver.dead_letter_message(
                     message,

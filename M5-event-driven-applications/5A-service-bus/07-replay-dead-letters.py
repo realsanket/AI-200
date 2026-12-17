@@ -35,7 +35,25 @@ with ServiceBusClient(os.environ["SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"], Defaul
                     print(f"Left in the dead-letter queue: {message.dead_letter_reason} ({message.message_id})")
                     continue
 
-                job = json.loads(str(message))
+                try:
+                    job = json.loads(str(message))
+                except json.JSONDecodeError:
+                    job = None
+
+                # Only this lab's known typo is safe to correct automatically.
+                if (
+                    not isinstance(job, dict)
+                    or job.get("operation") != "summarise"
+                    or any(
+                        not isinstance(job.get(field), str) or not job[field].strip()
+                        for field in ("jobId", "documentId")
+                    )
+                ):
+                    receiver.abandon_message(message)
+                    left += 1
+                    print(f"Left in the dead-letter queue: unknown correction ({message.message_id})")
+                    continue
+
                 job["operation"] = "summarize"  # the fix: the producer had misspelled the operation
 
                 sender.send_messages(
