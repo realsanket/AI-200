@@ -96,7 +96,7 @@ What each part does:
 |---|---|
 | `--user-assigned`, `--registry-server`, `--registry-identity` | Gives the app the identity and pulls the image from the private registry with it, with no registry password. |
 | `--env-vars` | The settings the worker reads. `PROCESSING_SECONDS` is how long it pretends to work on each job. |
-| `--min-replicas 0` | When nothing waits in the queue the app scales to zero. No usage charges are incurred at zero replicas. |
+| `--min-replicas 0` | When nothing waits in the queue the app scales to zero. The app has no replica resource-consumption charges while scaled to zero; other resources may still incur charges. |
 | `--max-replicas 5` | The most replicas the rule can ask for, however long the queue gets. |
 | `--scale-rule-type azure-servicebus` | The name of the KEDA scaler for Service Bus, copied from its specification. |
 | `--scale-rule-metadata` | The scaler's settings, also copied from the KEDA specification: the queue to watch, the namespace by its short name, and `messageCount`, the number of messages one replica should be responsible for. |
@@ -256,6 +256,12 @@ az containerapp update --name document-worker --resource-group $RESOURCE_GROUP -
 The choice is cost against a cold start: a minimum of 0 costs nothing while the queue is empty and the first job waits; a
 minimum of 1 costs a running replica and the first job does not wait. A scale rule with a minimum of 1 still adds replicas
 when the queue grows.
+
+### Teaching checkpoint: compare zero and one warm replica
+
+Use the existing minimum-replica update commands below the Storage comparison to set `document-worker` to one, allow the change to settle, and compare the empty-queue replica count and the next job's startup with the zero-minimum take. Restore zero afterward. Both scaler types can wake the app without an HTTP endpoint. The Service Bus threshold is `messageCount` (10 here); the Storage Queue threshold is `queueLength` (10 here). The estimated target for 35 waiting jobs is four, bounded by the lab's maximum of five, not an exact observed count. The scaler and worker must point at the same queue and use permitted identities. Scale-to-zero is not a promise that the registry, broker, environment or observability resources have no charges.
+
+Reference: [Azure Container Apps scaling](https://learn.microsoft.com/azure/container-apps/scale-app).
 
 ## Clean up
 
