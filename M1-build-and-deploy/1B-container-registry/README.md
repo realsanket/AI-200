@@ -203,6 +203,8 @@ In the portal, open **Repositories > `sketchcart-web`** and read the digest of e
 az acr repository show-tags --name "$REGISTRY" --repository sketchcart-web --detail --query "[].{Tag:name, Digest:digest}" --output table
 ```
 
+> **Does `production` show a different digest than `1.0`?** This can happen with an older Docker version. With Docker 28.0.4, the push printed `Not all multiplatform-content is present and only the available single-platform image was pushed`, and `production` got its own digest. With Docker 29.10.2, both tags show the same digest. Check yours with `docker --version`, update Docker Desktop, then run the pull, tag and push again.
+
 A production deployment must run the same build even if tags are changed later, and a tag cannot promise that. Copy the digest of `1.0`, from `sha256:` to its end, and keep it in a variable:
 
 ```bash
