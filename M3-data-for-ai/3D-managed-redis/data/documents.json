@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "title": "Password reset",
+    "category": "Security",
+    "content": "If you forgot your password, choose Forgot password on the sign-in page. We send a reset link to your email address; open it and choose a new password."
+  },
+  {
+    "id": 2,
+    "title": "Download invoice",
+    "category": "Billing",
+    "content": "Open Billing, then Invoices, and select the month you need. Choose Download to save the invoice as a PDF."
+  },
+  {
+    "id": 3,
+    "title": "Cancel subscription",
+    "category": "Billing",
+    "content": "Open Billing, then Subscription, and choose Cancel subscription. Your plan stays active until the end of the period you already paid for."
+  },
+  {
+    "id": 4,
+    "title": "Turn on two-step verification",
+    "category": "Security",
+    "content": "Open Security settings and choose Two-step verification. Scan the code with an authenticator app and enter the code it shows to finish."
+  },
+  {
+    "id": 5,
+    "title": "Update your payment method",
+    "category": "Billing",
+    "content": "Open Billing, then Payment methods, and choose Add card. Make the new card the default so the next invoice uses it."
+  },
+  {
+    "id": 6,
+    "title": "Change your email address",
+    "category": "Account",
+    "content": "Open Account settings and choose Email. Enter the new address and confirm it with the code we send there."
+  }
+]
