@@ -1,0 +1,9 @@
+# Three steps run by `az acr run`: build the image, test it, push it. A failed test stops the run, so a broken image is never pushed.
+# $Registry and $ID (the run's ID) are filled in by ACR Tasks.
+version: v1.1.0
+steps:
+  - build: -t $Registry/sketchcart-web:$ID --build-arg IMAGE_TAG=acr-run -f Dockerfile .
+  - cmd: $Registry/sketchcart-web:$ID python -c "from app import app; assert app.test_client().get('/health').status_code == 200; print('health check passed')"
+    disableWorkingDirectoryOverride: true  # start in the image's own folder, so the test uses the app.py inside the image
+  - push:
+      - $Registry/sketchcart-web:$ID
