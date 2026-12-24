@@ -227,7 +227,7 @@ git push -u origin main
 - `ls -a` also lists the names that begin with a dot. The new `.git` folder holds the history.
 - `git remote add origin` saves the repository's address under the name `origin`. In `git push -u origin main`, `-u` makes later `git push` commands on this branch go to the same place.
 - If `git commit` says "Author identity unknown", run `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`, then commit again. Both are visible in a public repository; GitHub can give you a no-reply address (**Settings > Emails**).
-- GitHub no longer accepts your account password for Git. The first `git push` may sign you in through a browser window: that window comes with Git for Windows, or with Git Credential Manager if you installed it. On WSL, or when the terminal asks for a password, run `gh auth login` (GitHub CLI) first, or paste a personal access token as the password.
+- GitHub no longer accepts your account password for Git. The first `git push` may sign you in through a browser window: that window comes with Git for Windows, or with Git Credential Manager if you installed it. On WSL, or when the terminal asks for a password, run `gh auth login` (GitHub CLI) first: choose GitHub.com, then **HTTPS**, and answer yes to signing in Git with your GitHub credentials. Or paste a personal access token as the password.
 
 Reload the repository on GitHub: the files are there. The short identifier next to the commit message is the one `git commit` printed. This address, with the branch after `#`, is the **source repository context** the next lab hands to a task:
 
