@@ -1,0 +1,7 @@
+# Settings for SketchCart's web app: each key becomes an environment variable of its pods.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sketchcart-settings
+data:
+  APP_MESSAGE: "Hello from AKS"

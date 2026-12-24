@@ -1,0 +1,13 @@
+# A deliberately broken Service for the troubleshooting lab: same name as the real one, but the selector
+# (sketchcart-webs) matches no pod's labels (sketchcart-web), so the Service has nothing to send traffic to.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sketchcart-web
+spec:
+  type: LoadBalancer
+  selector:
+    app: sketchcart-webs
+  ports:
+    - port: 80
+      targetPort: 8000

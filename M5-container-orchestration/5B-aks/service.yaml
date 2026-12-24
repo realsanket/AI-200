@@ -1,0 +1,13 @@
+# A public IP in front of the web app's pods: port 80 outside, 8000 inside.
+# The selector decides which pods the Service sends traffic to: it must match the pods' labels.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sketchcart-web
+spec:
+  type: LoadBalancer
+  selector:
+    app: sketchcart-web
+  ports:
+    - port: 80
+      targetPort: 8000
