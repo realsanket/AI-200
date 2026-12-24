@@ -1,0 +1,9 @@
+# The same settings as the docker run command, written down once.
+services:
+  web:
+    build: .
+    image: sketchcart-web:1.0
+    ports:
+      - "8000:8000"
+    environment:
+      APP_MESSAGE: "Hello from Compose"
