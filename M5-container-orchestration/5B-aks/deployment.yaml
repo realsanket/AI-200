@@ -1,0 +1,52 @@
+# SketchCart's web app on AKS: three pods, so one can fail or be replaced while the others keep answering.
+# Replace <REGISTRY> with your registry's name first (the README shows how).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sketchcart-web
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: sketchcart-web
+  template:
+    metadata:
+      labels:
+        app: sketchcart-web
+    spec:
+      containers:
+        - name: sketchcart-web
+          image: <REGISTRY>.azurecr.io/sketchcart-web:1.0
+          ports:
+            - containerPort: 8000
+          # The ConfigMap and the Secret do not exist yet when this is first applied: optional lets the pods start without them.
+          envFrom:
+            - configMapRef:
+                name: sketchcart-settings
+                optional: true
+          env:
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: sketchcart-secret
+                  key: app-secret
+                  optional: true
+          # readinessProbe: a pod is in the Service only while it answers. livenessProbe: Kubernetes restarts the
+          # container when it stops answering.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
