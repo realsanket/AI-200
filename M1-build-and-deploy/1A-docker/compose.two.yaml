@@ -1,0 +1,14 @@
+# Two services from the image you already built: each has its own port on your computer and its own message.
+services:
+  web-a:
+    image: sketchcart-web:1.0
+    ports:
+      - "8000:8000"
+    environment:
+      APP_MESSAGE: "Hello from A"
+  web-b:
+    image: sketchcart-web:1.0
+    ports:
+      - "8001:8000"
+    environment:
+      APP_MESSAGE: "Hello from B"
