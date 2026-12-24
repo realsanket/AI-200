@@ -154,7 +154,7 @@ az webapp config appsettings set --resource-group "$RESOURCE_GROUP" --name "$APP
 unset APP_SECRET_VALUE
 ```
 
-`--output none` matters: without it the command prints every setting with its value. After the restart, reload the page: it shows your message and `Secret set: yes`, and `Image tag` is still `1.1`. The image did not change; only its settings did.
+Newer versions of the Azure CLI hide the values in the output of `appsettings set`, and `--output none` keeps the output empty in every version. `read -rs` keeps the secret out of your shell history, but the command still receives it as an argument, so this is a way to keep a lab tidy and not a way to manage real secrets. After the restart, reload the page: it shows your message and `Secret set: yes`, and `Image tag` is still `1.1`. The image did not change; only its settings did.
 
 The portal hides setting values by default, but anyone who can edit the app can show them (select **Show value** in the row of `APP_SECRET` to see yours), and `az webapp config appsettings list` prints values in plain text. List names only:
 
@@ -182,6 +182,13 @@ The second command prints `/health`. Changing the health check restarts the app.
 az appservice plan update --name "$PLAN" --resource-group "$RESOURCE_GROUP" --number-of-workers 2
 az appservice plan update --name "$PLAN" --resource-group "$RESOURCE_GROUP" --number-of-workers 1
 ```
+
+Two app settings change how health check reacts. This lab keeps the defaults:
+
+| App setting | Default | What it does |
+|---|---|---|
+| `WEBSITE_HEALTHCHECK_MAXPINGFAILURES` | 10 | failed checks in a row before an instance counts as unhealthy (2 to 10) |
+| `WEBSITE_HEALTHCHECK_MAXUNHEALTHYWORKERPERCENT` | 50 | the largest share of the instances, in percent, that is taken out of the load balancer at once |
 
 ### View container logs and troubleshoot startup failures
 
