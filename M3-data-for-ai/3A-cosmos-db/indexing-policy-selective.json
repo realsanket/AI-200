@@ -1,0 +1,22 @@
+{
+  "indexingMode": "consistent",
+  "automatic": true,
+  "includedPaths": [
+    { "path": "/conversationId/?" },
+    { "path": "/status/?" },
+    { "path": "/createdAt/?" }
+  ],
+  "excludedPaths": [
+    { "path": "/*" }
+  ],
+  "compositeIndexes": [
+    [
+      { "path": "/status", "order": "ascending" },
+      { "path": "/createdAt", "order": "ascending" }
+    ],
+    [
+      { "path": "/status", "order": "ascending" },
+      { "path": "/createdAt", "order": "descending" }
+    ]
+  ]
+}

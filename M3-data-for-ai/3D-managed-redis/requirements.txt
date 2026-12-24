@@ -1,0 +1,5 @@
+azure-identity==1.27.1
+openai==3.68.0
+python-dotenv==1.2.4
+redis==8.2.0
+redis-entraid==1.2.2
