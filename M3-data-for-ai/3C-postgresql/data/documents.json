@@ -1,0 +1,122 @@
+[
+  {
+    "id": 1,
+    "title": "Password reset",
+    "category": "Security",
+    "language": "en",
+    "content": "If you forgot your password, choose Forgot password on the sign-in page. We send a reset link to your email address; open it and choose a new password.",
+    "metadata": {"tags": ["password", "sign-in"]}
+  },
+  {
+    "id": 2,
+    "title": "Download invoice",
+    "category": "Billing",
+    "language": "en",
+    "content": "Open Billing, then Invoices, and select the month you need. Choose Download to save the invoice as a PDF.",
+    "metadata": {"tags": ["invoice", "pdf"]}
+  },
+  {
+    "id": 3,
+    "title": "Cancel subscription",
+    "category": "Billing",
+    "language": "en",
+    "content": "Open Billing, then Subscription, and choose Cancel subscription. Your plan stays active until the end of the period you already paid for.",
+    "metadata": {"tags": ["subscription", "cancel"]}
+  },
+  {
+    "id": 4,
+    "title": "Turn on two-step verification",
+    "category": "Security",
+    "language": "en",
+    "content": "Open Security settings and choose Two-step verification. Scan the code with an authenticator app and enter the code it shows to finish.",
+    "metadata": {"tags": ["two-step", "authenticator"]}
+  },
+  {
+    "id": 5,
+    "title": "Update your payment method",
+    "category": "Billing",
+    "language": "en",
+    "content": "Open Billing, then Payment methods, and choose Add card. Make the new card the default so the next invoice uses it.",
+    "metadata": {"tags": ["payment", "card"]}
+  },
+  {
+    "id": 6,
+    "title": "Change your email address",
+    "category": "Account",
+    "language": "en",
+    "content": "Open Account settings and choose Email. Enter the new address and confirm it with the code we send there.",
+    "metadata": {"tags": ["email", "profile"]}
+  },
+  {
+    "id": 7,
+    "title": "Delete your account",
+    "category": "Account",
+    "language": "en",
+    "content": "Open Account settings and choose Delete account. Export your data first, because deleting an account cannot be undone.",
+    "metadata": {"tags": ["delete", "export"]}
+  },
+  {
+    "id": 8,
+    "title": "Report a suspicious sign-in",
+    "category": "Security",
+    "language": "en",
+    "content": "If you see a sign-in you do not recognize, change your password at once and sign out of all devices. Then contact support so we can review the activity.",
+    "metadata": {"tags": ["sign-in", "password", "support"]}
+  },
+  {
+    "id": 9,
+    "title": "Understand your invoice",
+    "category": "Billing",
+    "language": "en",
+    "content": "Each invoice lists the plan, the billing period and any extra usage as separate lines. Taxes appear at the bottom, before the total.",
+    "metadata": {"tags": ["invoice", "tax"]}
+  },
+  {
+    "id": 10,
+    "title": "Update your profile",
+    "category": "Account",
+    "language": "en",
+    "content": "Open Account settings and choose Profile. Change your display name or photo and select Save.",
+    "metadata": {"tags": ["profile", "photo"]}
+  },
+  {
+    "id": 11,
+    "title": "Export your data",
+    "category": "Account",
+    "language": "en",
+    "content": "Open Account settings and choose Export data. We prepare a file and send a download link to your email address.",
+    "metadata": {"tags": ["export", "download"]}
+  },
+  {
+    "id": 12,
+    "title": "Sign out of all devices",
+    "category": "Security",
+    "language": "en",
+    "content": "Open Security settings and choose Active sessions. Select Sign out everywhere to end every session except this one.",
+    "metadata": {"tags": ["sessions", "sign-out"]}
+  },
+  {
+    "id": 13,
+    "title": "Restablecer la contraseña",
+    "category": "Security",
+    "language": "es",
+    "content": "Si olvidaste tu contraseña, elige Olvidé mi contraseña en la página de inicio de sesión. Te enviamos un enlace al correo para elegir una contraseña nueva.",
+    "metadata": {"tags": ["password", "sign-in"]}
+  },
+  {
+    "id": 14,
+    "title": "Descargar una factura",
+    "category": "Billing",
+    "language": "es",
+    "content": "Abre Facturación, luego Facturas, y elige el mes que necesitas. Selecciona Descargar para guardar la factura en PDF.",
+    "metadata": {"tags": ["invoice", "pdf"]}
+  },
+  {
+    "id": 15,
+    "title": "Cancelar la suscripción",
+    "category": "Billing",
+    "language": "es",
+    "content": "Abre Facturación, luego Suscripción, y elige Cancelar suscripción. Tu plan sigue activo hasta el final del periodo que ya pagaste.",
+    "metadata": {"tags": ["subscription", "cancel"]}
+  }
+]

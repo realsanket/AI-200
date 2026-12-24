@@ -1,0 +1,5 @@
+azure-identity==1.27.1
+openai==3.68.0
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4
+python-dotenv==1.2.4
