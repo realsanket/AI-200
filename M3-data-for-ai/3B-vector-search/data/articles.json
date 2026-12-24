@@ -1,0 +1,7 @@
+[
+  { "id": "DOC-01", "content": "How to reset your password" },
+  { "id": "DOC-02", "content": "How to configure two-factor authentication" },
+  { "id": "DOC-03", "content": "How to download an invoice" },
+  { "id": "DOC-04", "content": "How to cancel a subscription" },
+  { "id": "DOC-05", "content": "How to update payment details" }
+]
