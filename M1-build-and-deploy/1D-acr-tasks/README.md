@@ -299,10 +299,10 @@ Now start nothing yourself. In the portal, refresh **Services > Tasks > Runs**: 
 
 ```bash
 az acr task list-runs --registry "$REGISTRY" --output table
-az acr task logs --registry "$REGISTRY"
+az acr task logs --registry "$REGISTRY" --run-id <the new Run ID>
 ```
 
-A commit-triggered run does not stream its log to your terminal: read it with `az acr task logs`. The run list gets a row for the task with its trigger shown, and `az acr repository show-tags` has one more tag, the new Run ID. On GitHub the webhook is under the repository's **Settings > Webhooks**. That webhook belongs to the task. The registry's own webhooks are a separate list, and you have created none. In the portal: **Services > Webhooks**, an empty list. With the CLI:
+A commit-triggered run does not stream its log to your terminal: read it with `az acr task logs`. Without `--run-id`, the command shows the newest run, which may be another one. The run list gets a row for the task with its trigger shown, and `az acr repository show-tags` has one more tag, the new Run ID. On GitHub the webhook is under the repository's **Settings > Webhooks**. That webhook belongs to the task. The registry's own webhooks are a separate list, and you have created none. In the portal: **Services > Webhooks**, an empty list. With the CLI:
 
 ```bash
 az acr webhook list --registry "$REGISTRY"
@@ -475,7 +475,7 @@ A **timer trigger** starts a task at set times, whether or not anything changed.
 
 `* 3 * * *` is not 03:00: a star in the minute field means every minute, so it runs 60 times. Convert your local time to UTC first, and the day of the week too: 03:00 in India is `30 21 * * *`, the day before.
 
-Why build when nothing changed? `requirements.txt` fixes the versions of Flask and Gunicorn, but not of the packages Flask brings along. A scheduled build picks up a newer one; the commit and base image triggers do not see it.
+Why build when nothing changed? `requirements.txt` fixes the versions of Flask and Gunicorn, but not of the packages Flask brings along. A scheduled build can pick up a newer one, if the versions allow it and the install step runs again instead of coming from a cache; the commit and base image triggers do not see it. It is no promise that everything is up to date: test the image as you would any other.
 
 Give the task of the lab before a timer that fires every five minutes, so you do not have to wait for the night. The quotes matter: without them your shell reads `*` as file names.
 
@@ -490,7 +490,7 @@ az acr task timer add \
 az acr task timer list --registry "$REGISTRY" --name sketchcart-web-base
 ```
 
-After the next five-minute mark on the clock, refresh **Services > Tasks > Runs** in the portal: a new run of `sketchcart-web-base`, and a new tag with its Run ID. `az acr task list-runs --registry "$REGISTRY" --output table` shows its TRIGGER as `Timer`. At the end of its log, `git-head-revision` and the digest of `runtime-dependency` are the same as in the `Image Update` run: same code, same base, a new image.
+After the next five-minute mark on the clock, refresh **Services > Tasks > Runs** in the portal: a new run of `sketchcart-web-base`, and a new tag with its Run ID. `az acr task list-runs --registry "$REGISTRY" --output table` shows its TRIGGER as `Timer`. At the end of its log, `git-head-revision` and the digest of `runtime-dependency` are the same as in the `Image Update` run: same code, same base, a new tag. Whether the content changed too, you see by comparing the digests of the two tags.
 
 Now remove the timer. It does not check whether anything changed: every five minutes is 288 images a day. The second command must print an empty list:
 
