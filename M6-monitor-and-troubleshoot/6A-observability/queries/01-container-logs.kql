@@ -1,0 +1,61 @@
+// KQL basics over the container logs: where, project, extend, summarize, distinct, order by, render.
+//
+// Run these in the workspace's Logs page (the Log Analytics workspace, KQL mode).
+// The table is ContainerAppConsoleLogs_CL: every line a container prints, in the columns that end in _s.
+// Each query is the lines up to the next blank line. Put the cursor in one and press Shift+Enter.
+
+// The table, as it is: any 10 rows (take gives an arbitrary 10; it is for looking at the shape of the data).
+ContainerAppConsoleLogs_CL
+| take 10
+
+// where: only the api's lines from the last hour. Table and column names are case-sensitive.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| where ContainerAppName_s == "api"
+
+// project: keep only the three columns we want to read.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, ContainerAppName_s, Log_s
+
+// top: the newest 5 lines (top sorts first, so the rows are the ones you ask for).
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, ContainerAppName_s, Log_s
+| top 5 by TimeGenerated desc
+
+// where on the text: the lines that say a call failed.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| where Log_s has "failed"
+| project TimeGenerated, ContainerAppName_s, Log_s
+
+// extend: add a calculated column to every row. (project keeps columns; extend adds one.)
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| extend call_failed = Log_s has "failed"
+| project TimeGenerated, ContainerAppName_s, call_failed, Log_s
+
+// summarize: how many times was each line printed, by each app?
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| summarize times = count() by ContainerAppName_s, Log_s
+| order by times desc
+
+// distinct: the unique values of a column. It lists them; it does not count them (summarize count() does).
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| distinct ContainerAppName_s
+
+// render: lines counted over time. bin() rounds each time down to the minute, so there is something to group by.
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| summarize lines = count() by ContainerAppName_s, bin(TimeGenerated, 1m)
+| render timechart
+
+// No where on time here: the Logs page's Time range picker (set it to "Last 24 hours") limits the query for you.
+// summarize gives one row per app, not one per line. order by sorts on the count column, not on the app name; try
+// "| order by ContainerAppName_s asc" to see an alphabetical sort.
+ContainerAppConsoleLogs_CL
+| summarize lines = count() by ContainerAppName_s
+| order by lines desc
