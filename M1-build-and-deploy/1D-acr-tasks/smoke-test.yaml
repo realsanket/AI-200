@@ -1,0 +1,7 @@
+# A small test of an image that is already in the registry, run by `az acr run` before the image is deployed.
+# It asks the app for its home page and its health route. It builds and pushes nothing; a failed check fails the run.
+# $Registry is filled in by ACR Tasks. The tag comes from the command: --set tag=<run-id>
+version: v1.1.0
+steps:
+  - cmd: $Registry/sketchcart-web:{{.Values.tag}} python -c "from app import app; client = app.test_client(); assert client.get('/').status_code == 200; assert client.get('/health').status_code == 200; print('Smoke test passed')"
+    disableWorkingDirectoryOverride: true  # start in the image's own folder, where its app.py is

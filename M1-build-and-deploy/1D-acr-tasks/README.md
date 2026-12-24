@@ -53,7 +53,7 @@ Run every command from this folder, in one Bash terminal, unless a lab says othe
 | Automatically rebuild when the base image changes | `Dockerfile`, `Dockerfile-base` |
 | Schedule ACR Tasks using cron expressions | this README |
 | Combine triggers and verify automated builds | this README |
-| Deploy an automatically built image to Azure App Service | `start-at.sh`, your GitHub repository |
+| Deploy an automatically built image to Azure App Service | `smoke-test.yaml`, `start-at.sh`, your GitHub repository |
 | Wrap-up: Azure Container Registry and ACR Tasks | no files |
 
 ### Why build in Azure? Understanding the types of ACR Tasks
@@ -574,7 +574,7 @@ az acr build \
 
 Two new runs appear: the base build you started, and a run of `sketchcart-web-all` that the image update started. `sketchcart-web` has two new tags, one for each run of the task. Compare the end of the two logs of `sketchcart-web-all`: the same `git-head-revision`, another digest in `runtime-dependency`. The trigger decides when; the task decides what is built.
 
-Every rebuild is a new image with a new digest. A rebuild never pins a deployment; only the digest does.
+Every rebuild gets a tag of its own, and its content can differ from the build before, even for the same code: compare the digests. A rebuild never pins a deployment; only the digest does.
 
 What none of the three sees: a new Python on Docker Hub. The task builds on `base/python`, so somebody (or one more task) has to build that base again.
 
@@ -603,6 +603,23 @@ cd -
 Note the short identifier that `git commit` prints: `git-head-revision` at the end of the run's log begins with it. Take that run, not simply the newest one, because the nightly timer builds too.
 
 In the portal, the registry's **Services > Tasks > Runs**: the commit started a run of `sketchcart-web-all`. When it has succeeded, its Run ID is a new tag under **Repositories > `sketchcart-web`**. The web app has not changed yet: reload its page and see.
+
+A successful build says that the image could be made, not that the app works. Test it first, in Azure, in this section's folder. `smoke-test.yaml` has one step: it starts a container from the image and asks the app for `/` and `/health`:
+
+```bash
+source .env
+RUN_ID=<the Run ID of your build>
+az acr run \
+  --registry "$REGISTRY" \
+  --file smoke-test.yaml \
+  --set tag="$RUN_ID" \
+  /dev/null
+```
+
+- `--file` is the task file, read from this folder. `--set` fills in `{{.Values.tag}}` in it, so the same file tests any image.
+- `/dev/null` means that no code is sent: the image is already in the registry.
+
+The log says `Smoke test passed`. If a check fails, the run fails: do not deploy that image. The test is a run of its own, with its own Run ID. **It is not the tag of an image**: deploy the Run ID of the build.
 
 Now deploy that build. In the portal: the web app, **Deployment Center**, set **Tag** to the Run ID, **Save**. The same in the CLI:
 
