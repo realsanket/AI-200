@@ -1,0 +1,5 @@
+# Azurite writes these into the folder that is open in VS Code
+__azurite_db*__.json
+__blobstorage__/
+__queuestorage__/
+__tablestorage__/

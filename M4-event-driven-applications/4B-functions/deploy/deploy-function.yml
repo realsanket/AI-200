@@ -1,0 +1,71 @@
+# An example to read, not a workflow that runs here: it is not in .github/workflows. A team that forbids deploying from
+# a laptop or the Azure CLI puts a file like this in .github/workflows of its own repository. On every push to main it
+# deploys the infrastructure (the Bicep file next to this one), then the function code, with no person at a terminal.
+#
+# It signs in to Azure with OpenID Connect (OIDC): the workflow asks GitHub for a short-lived token, and Microsoft Entra
+# ID trusts it through a federated credential on a user-assigned managed identity. No password or key is stored in
+# GitHub. The identity's client ID, the tenant ID and the subscription ID are the three repository secrets below.
+# The identity needs the Contributor role on the resource group, and the right to create role assignments there, because
+# main.bicep assigns roles (for example the User Access Administrator role on the same group).
+name: Deploy the document function app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'M4-event-driven-applications/4B-functions/deploy/**'
+      - 'M4-event-driven-applications/4B-functions/functions/http-trigger/**'
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # lets the job ask GitHub for the OIDC token
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-demo-ai200-functions
+  NAME_SUFFIX: a1b2c3                         # the suffix in main.bicepparam
+  DEPLOY_FOLDER: M4-event-driven-applications/4B-functions/deploy
+  APP_FOLDER: M4-event-driven-applications/4B-functions/functions/http-trigger
+
+jobs:
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Create or update the function app, its identity, the vault access and the Key Vault reference.
+      - name: Deploy main.bicep
+        uses: azure/bicep-deploy@v2
+        with:
+          type: deployment
+          operation: create
+          scope: resourceGroup
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          resource-group-name: ${{ env.RESOURCE_GROUP }}
+          parameters-file: ${{ env.DEPLOY_FOLDER }}/main.bicepparam
+
+  code:
+    needs: infrastructure     # the code goes out only after the app, its identity and its settings exist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # remote-build: the packages are installed in Azure, as `func azure functionapp publish` does in the lab.
+      - name: Deploy the code
+        uses: Azure/functions-action@v1
+        with:
+          app-name: func-sketchcart-docs-${{ env.NAME_SUFFIX }}
+          package: ${{ env.APP_FOLDER }}
+          remote-build: true
