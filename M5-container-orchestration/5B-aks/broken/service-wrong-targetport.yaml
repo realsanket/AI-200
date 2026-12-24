@@ -1,0 +1,13 @@
+# A deliberately broken Service for the troubleshooting lab: same name and selector as the real one, so it finds the pods,
+# but the targetPort is wrong (the container listens on 8000), so the requests still get nowhere.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sketchcart-web
+spec:
+  type: LoadBalancer
+  selector:
+    app: sketchcart-web
+  ports:
+    - port: 80
+      targetPort: 9000

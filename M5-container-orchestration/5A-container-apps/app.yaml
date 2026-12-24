@@ -1,0 +1,39 @@
+# SketchCart's web app as a container app. Fill in the two placeholders first (the README shows how):
+#   <IDENTITY_ID>  the resource ID of the managed identity that may pull from your registry
+#   <REGISTRY>     your registry's name
+# The environment and the app's name are not in this file: they come from the command line.
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    "<IDENTITY_ID>": {}
+properties:
+  configuration:
+    ingress:
+      external: true
+      targetPort: 8000
+    registries:
+      - server: <REGISTRY>.azurecr.io
+        identity: "<IDENTITY_ID>"
+  template:
+    revisionSuffix: v1
+    containers:
+      - name: sketchcart-web
+        image: <REGISTRY>.azurecr.io/sketchcart-web:1.0
+        env:
+          - name: APP_MESSAGE
+            value: "Hello from Azure Container Apps"
+        # The CPU and memory this one app asks for: a workload profiles environment lets each app set its own.
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+        # A replica gets requests only after /health answers on port 8000: a readiness probe.
+        probes:
+          - type: Readiness
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+    scale:
+      minReplicas: 0
+      maxReplicas: 3
