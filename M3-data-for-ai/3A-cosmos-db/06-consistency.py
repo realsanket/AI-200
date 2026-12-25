@@ -38,6 +38,8 @@ print("node B read node A's write:", item["id"])
 # An override on the whole client: weaker than the account default only (the account default here is Session).
 relaxed = open_container(consistency_level="Eventual")
 print("relaxed client created with consistency_level='Eventual'; its reads may now be older, its writes still follow Session")
+item = relaxed.read_item("message-900", partition_key="chat-900")
+print("relaxed client read:", item["id"])
 
 # An override on one request: the same idea for a single read. A request can only weaken the account default too.
 # Consistent prefix is weaker than Session, so this read is allowed; Strong would not be.

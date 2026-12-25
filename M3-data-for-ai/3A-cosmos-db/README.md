@@ -259,13 +259,21 @@ First fill in `.env`. Copy the **URI** from the account's **Overview** page in t
 az cosmosdb show --name "$ACCOUNT" --resource-group "$GROUP" --query documentEndpoint --output tsv
 ```
 
+`DefaultAzureCredential` tries several ways to sign in. This line makes it use only your `az login`, so you know which identity the
+program has (set it again in every new terminal):
+
+```bash
+export AZURE_TOKEN_CREDENTIALS=AzureCliCredential
+```
+
 Run the program once now, before you have a data role:
 
 ```bash
 python 01-connect.py
 ```
 
-It ends in `403 Forbidden`, even if you are the owner of the account. Cosmos DB has its own data roles, separate from the Azure
+It ends in `403 Forbidden`, even if you are the owner of the account. The message names the identity that was refused:
+`principal [<object id>]`. That ID is the one the role is for, and the first command below prints the same ID. Cosmos DB has its own data roles, separate from the Azure
 roles. Give yourself the built-in **Cosmos DB Built-in Data Contributor** role (it can read and write items, run queries and read
 the change feed). `GROUP` and `ACCOUNT` must be set in this terminal, as in the first lab, or loaded with `source .env` if
 `start-at.sh` wrote that file:
@@ -284,7 +292,7 @@ az cosmosdb sql role assignment create \
 same role to the app's managed identity (use its principal id in `--principal-id`). The portal has no page for these data roles,
 and **Access control (IAM)** does not list them.
 
-A new role takes a few minutes to apply. Then run `python 01-connect.py` again:
+A new role takes a few minutes to apply, and it can work once and be refused once more in that time. Then run `python 01-connect.py` again:
 
 ```text
 Connected to https://<your-account-name>.documents.azure.com:443/
@@ -398,6 +406,8 @@ python 03-query-update-delete.py
 Run the program a second time, and it shows what the first run changed: only `message-004` and `message-006` still have the status
 `new`, the range across partitions finds four messages after `chat-101`, the window of 4 March has one message less, and the delete
 of `message-008` answers 404.
+
+To see the numbers of the first run again, delete `message-001` and `message-003` in Data Explorer, then run `python 02-create-read.py`.
 
 Run this script before you seed records in the measuring lab: the seed records add more days, and so more windows.
 
@@ -677,6 +687,7 @@ python 06-consistency.py
 node A wrote; session token: <token>
 node B read node A's write: message-900
 relaxed client created with consistency_level='Eventual'; its reads may now be older, its writes still follow Session
+relaxed client read: message-900
 one read with ConsistentPrefix: message-900
 ```
 

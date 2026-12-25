@@ -71,6 +71,7 @@ for label, (sql, value) in queries.items():
         charges = []  # one charge for each page the service sends
         items = list(container.query_items(
             sql, parameters=[{"name": "@value", "value": value}], enable_cross_partition_query=True,
+            enable_scan_in_query=(label == "query D"),  # D may read every item when a policy leaves /message out
             response_hook=lambda headers, _: charges.append(float(headers["x-ms-request-charge"])),
         ))
         print(f"{label}      : {len(items)} items, {sum(charges):.2f} RU")
