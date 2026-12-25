@@ -237,8 +237,19 @@ code works in two places:
 identity, and on your machine your `az login`. Environment variables come first. It stays with the first way that gets a token: if
 the vault then answers 403, it does not try the next one. A managed identity has no password to store or rotate: Azure manages it.
 
+If the script uses another account than you expect, let it use only the Azure CLI's sign-in, for this one run:
+
+```bash
+AZURE_TOKEN_CREDENTIALS=AzureCliCredential python 01-read-secret.py
+```
+
+In an application that runs on Azure and always signs in with its managed identity, use `ManagedIdentityCredential` instead: then
+no other way to sign in can be picked by mistake.
+
 A role granted to one identity does not help another. Run the script as an account with no role on the vault and it prints
 `Key Vault answered 403 Forbidden`: the sign-in worked (the token is real), but the identity is not authorized.
+A 403 can also come from the vault's network settings, when they do not allow the network you call from. The message that the script
+prints says which of the two it is.
 
 Now run the same read on Azure. The web app has a `/secret` page that does what the script does. Before you change anything, open
 `https://<your web app>/secret` in the browser (`echo "$HOST"` prints the web app's host name). The app does not know the vault yet:

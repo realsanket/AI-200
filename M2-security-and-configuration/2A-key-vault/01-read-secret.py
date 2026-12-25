@@ -25,7 +25,9 @@ try:
 except HttpResponseError as error:
     print(f"Key Vault answered {error.status_code} {error.reason}.")
     if error.status_code == 403:
-        print("The sign-in worked, but this identity has no role that reads secrets on the vault.")
+        print("The vault refused the request. Most often this identity has no role that reads secrets on the vault.")
+        print("A vault that limits which networks may reach it can answer 403 too. The vault's own message:")
+        print(error.message)
     raise SystemExit(1)
 
 print(f"Vault:   {vault_url}")
