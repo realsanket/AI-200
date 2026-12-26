@@ -175,15 +175,13 @@ Three different things keep a cache honest, and they answer different questions:
 | `volatile-ttl` (`VolatileTTL`) | keys with the shortest time left, among keys that have a TTL |
 | `allkeys-random`, `volatile-random` | random keys |
 
-The default is `VolatileLRU`. That is the policy to question when embeddings live under keys such as `doc:42` without a TTL: with a `volatile-*` policy, a key with no TTL can never be evicted, so memory fills with keys nobody reads. To keep the **frequently used embeddings in memory and let the rarely used ones go**, use an `allkeys-*` policy: `allkeys-lru` removes the least recently used, and `allkeys-lfu` follows access frequency most directly. `EXPIRE` is not an eviction strategy (it is a time limit on one key), `volatile-ttl` ignores how often a key is read, and `noeviction` means no key ever leaves. Eviction is a policy on the database. In the portal: the cache > **Settings > Advanced settings > Eviction policy**; look there before and after you change it (refresh the page). With the CLI you read and change it like this:
+The default is normally `VolatileLRU`. A cache with the RediSearch module, like the one in this lab, is different: RediSearch needs `NoEviction`, so leave that policy as it is here. `VolatileLRU` is the policy to question when embeddings live under keys such as `doc:42` without a TTL: with a `volatile-*` policy, a key with no TTL can never be evicted, so memory fills with keys nobody reads. To keep the **frequently used embeddings in memory and let the rarely used ones go**, use an `allkeys-*` policy: `allkeys-lru` removes the least recently used, and `allkeys-lfu` follows access frequency most directly. `EXPIRE` is not an eviction strategy (it is a time limit on one key), `volatile-ttl` ignores how often a key is read, and `noeviction` means no key ever leaves. Eviction is a policy on the database. In the portal: the cache > **Settings > Advanced settings > Eviction policy**. With the CLI you read it like this:
 
 ```bash
 az redisenterprise database show --resource-group $GROUP --cluster-name $CACHE --query evictionPolicy --output tsv
-az redisenterprise database update --resource-group $GROUP --cluster-name $CACHE --eviction-policy AllKeysLRU
-az redisenterprise database update --resource-group $GROUP --cluster-name $CACHE --eviction-policy VolatileLRU
 ```
 
-The first command prints `VolatileLRU` on a cache you have not changed; the second changes the policy; the third puts it back. The quickstart notes that a cache in a geo-replication group cannot change its eviction policy after it is created.
+On a cache without RediSearch, `az redisenterprise database update` with `--eviction-policy AllKeysLRU` changes it for the whole database. The quickstart notes that a cache in a geo-replication group cannot change its eviction policy after it is created.
 
 ### Implement the cache-aside pattern with TTL and invalidation
 
