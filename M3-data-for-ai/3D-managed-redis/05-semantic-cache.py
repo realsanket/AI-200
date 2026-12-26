@@ -45,7 +45,8 @@ def ask(question):
     start = time.perf_counter()
     vector = to_bytes(embed(question))
     query = Query("*=>[KNN 1 @embedding $vec AS distance]").return_fields("question", "answer", "distance").sort_by("distance").dialect(2)
-    nearest = r.ft(INDEX).search(query, query_params={"vec": vector}).docs
+    found = r.ft(INDEX).search(query, query_params={"vec": vector}).docs
+    nearest = [doc for doc in found if hasattr(doc, "distance")]  # an entry that has just expired can still be listed, without its fields: a miss
     if nearest and float(nearest[0].distance) <= THRESHOLD:
         answer, outcome = nearest[0].answer, f"HIT  (matched '{nearest[0].question}', distance {float(nearest[0].distance):.3f})"
     else:
