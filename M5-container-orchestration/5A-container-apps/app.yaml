@@ -11,6 +11,8 @@ properties:
     ingress:
       external: true
       targetPort: 8000
+      # Azure refuses the file without this line. With false, a visitor who comes over HTTP is sent on to HTTPS.
+      allowInsecure: false
     registries:
       - server: <REGISTRY>.azurecr.io
         identity: "<IDENTITY_ID>"
