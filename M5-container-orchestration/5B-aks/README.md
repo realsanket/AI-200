@@ -206,10 +206,11 @@ removed when it ends; the app itself is deployed from the manifest:
 
 ```bash
 kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/sketchcart-web:1.0" --command -- \
-  python -c "import urllib.request; print(urllib.request.urlopen('http://sketchcart-web-internal').read().decode())"
+  python -c "import time, urllib.request; time.sleep(3); print(urllib.request.urlopen('http://sketchcart-web-internal').read().decode())"
 ```
 
-It prints the page's HTML, answered by one of the pods. In the portal, **Kubernetes resources** > **Services and ingresses**
+The three seconds of waiting give your terminal time to connect to the pod: a pod that ends sooner can be gone before you see its
+output. It prints the page's HTML, answered by one of the pods. In the portal, **Kubernetes resources** > **Services and ingresses**
 lists both Services, and only one of them has an external IP. An Ingress would not be the answer for "only inside the cluster":
 an Ingress routes HTTP traffic from outside the cluster in.
 
@@ -488,7 +489,7 @@ Do the check from inside the cluster, not from your workstation, which does not 
 
 ```bash
 kubectl run tmp-client --rm -it --restart=Never --image="$REGISTRY.azurecr.io/sketchcart-web:1.0" --command -- \
-  python -c "import socket; print(socket.gethostbyname('sketchcart-web'))"
+  python -c "import time, socket; time.sleep(3); print(socket.gethostbyname('sketchcart-web'))"
 ```
 
 It prints the Service's cluster address: the name resolves, so DNS is not the problem here. The empty endpoints are.
