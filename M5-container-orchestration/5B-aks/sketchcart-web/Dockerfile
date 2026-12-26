@@ -16,4 +16,4 @@ ENV IMAGE_TAG=$IMAGE_TAG APP_VERSION=$APP_VERSION
 
 EXPOSE 8000
 # --access-logfile - writes one line per request to the console, which kubectl logs shows.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--access-logfile", "-", "app:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--threads", "4", "--access-logfile", "-", "app:app"]
