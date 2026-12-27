@@ -526,6 +526,10 @@ func azure functionapp publish "$FUNCTION_APP"
 
 The command zips the project, builds it in Azure, and ends with `Deployment successful.` and the URL of each function.
 
+If you created the app in the portal, you see something else after the successful deployment: several `Forbidden` lines, and a message
+that the app appears to be unhealthy. The portal protects the app's admin endpoints (`functionsRuntimeAdminIsolationEnabled`), so the
+tool's last check gets no answer. Your code is there. Leave the protection on and check the list of functions on the app's **Overview**.
+
 Open `https://<default domain>/api/config-check` in the browser, with the app's default domain from its **Overview** page. The
 request is refused: in Azure a function key is required. Then, in the portal, open `config_check`, select **Get function URL**,
 copy the address for the function key named `default` and open it. The page shows:
